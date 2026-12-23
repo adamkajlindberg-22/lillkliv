@@ -2278,6 +2278,19 @@ end $$;
 alter table public.produkter add vagnmatt jsonb
   check (vagnmatt is null or (jsonb_typeof(vagnmatt) = 'object' and jsonb_typeof(vagnmatt -> 'hopfalld') = 'object' and pg_column_size(vagnmatt) < 500));
 
+-- Exempelvarorna är fotade i alla färger. Ordern ska visa bilden i den färg som köptes, inte varans första.
+-- Bilderna heter som i packages/data/src/exempel.ts: första färgen /produkter/id.webp, de andra /produkter/id-färgkod.webp.
+create function privat.bild_i_fargen() returns trigger language plpgsql security definer set search_path = '' as $$
+declare forsta text;
+begin
+  if new.bild = '/produkter/' || new.produkt_id || '.webp' and exists (select 1 from public.produkter p where p.id = new.produkt_id and p.exempel) then
+    select v.farg_kod into forsta from public.varianter v where v.produkt_id = new.produkt_id order by v.ordning limit 1;
+    if forsta <> new.farg_kod then new.bild := '/produkter/' || new.produkt_id || '-' || substr(new.farg_kod, 2) || '.webp'; end if;
+  end if;
+  return new;
+end $$;
+create trigger ratt_farg before insert on public.orderrader for each row execute function privat.bild_i_fargen();
+
 -- Skapas av "npm run seed". Ändra i packages/data/src/exempel.ts och guider.ts i stället.
 -- Exempelvaror, som inte går att köpa och inte har lagersaldon. Och utkast till guider, som inte syns förrän någon har granskat dem.
 
