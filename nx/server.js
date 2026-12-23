@@ -22627,9 +22627,9 @@ async function fraga(query, variables, ip) {
 	return data;
 }
 const VARA = `fragment Vara on Product {
-  handle title description productType featuredImage { url(transform: { maxWidth: 1200, preferredContentType: WEBP }) }
+  handle title description productType featuredImage { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) }
   options { name optionValues { name swatch { color } } }
-  variants(first: 250) { nodes { id availableForSale price { amount currencyCode } selectedOptions { name value } image { url(transform: { maxWidth: 1200, preferredContentType: WEBP }) } } }
+  variants(first: 250) { nodes { id availableForSale price { amount currencyCode } selectedOptions { name value } image { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) } } }
   metafields(identifiers: [${EGNA.map((key) => `{ namespace: "lillkliv", key: "${key}" }`).join(", ")}]) { key value }
 }`;
 const ar = (namn, ...ord) => ord.includes(namn.trim().toLowerCase());
