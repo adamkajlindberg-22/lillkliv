@@ -1,0 +1,1 @@
+self.__SSG_MANIFEST=new Set(["\u002F[...plats]","\u002Fadmin\u002F[[...del]]","\u002Fbutik\u002F[kategori]","\u002Fguider\u002F[namn]","\u002Fonskelista\u002F[kod]","\u002Fpacklistor\u002F[namn]","\u002Fprodukt\u002F[namn]"]);self.__SSG_MANIFEST_CB&&self.__SSG_MANIFEST_CB()

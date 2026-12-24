@@ -21843,18 +21843,20 @@ const narmast = (lista, mal) => {
 	const tal = lista.filter((s) => Number.isFinite(parseFloat(s)));
 	return tal.length ? tal.reduce((a, b) => Math.abs(parseFloat(b) - mal) < Math.abs(parseFloat(a) - mal) ? b : a) : null;
 };
+/** Själva storleken, utan andra val: "98, Lång ärm" är 98. */
+const barastorlek = (s) => s.split(", ")[0];
 /** Storleken vi föreslår för ett barn med den här längden. */
 function bestSize(p, langd) {
 	if (!p.plats || !p.storlekar.length) return null;
-	const egen = p.mattabell?.find((r) => langd >= r.fran && langd <= r.till && p.storlekar.includes(r.storlek));
-	if (egen) return egen.storlek;
+	const rad = p.mattabell?.find((r) => langd >= r.fran && langd <= r.till), egen = rad && (p.storlekar.find((s) => s === rad.storlek) ?? p.storlekar.find((s) => barastorlek(s) === rad.storlek));
+	if (egen) return egen;
 	if (p.plats === "huvud") return p.storlekar.some((s) => /\d/.test(s)) ? p.storlekar[Math.min(langd < 75 ? 0 : langd < 98 ? 1 : 2, p.storlekar.length - 1)] : null;
 	if (p.plats === "skor") return narmast(p.storlekar, klamp(Math.round(20 + (langd - 74) * .2), 20, 32));
 	return narmast(p.storlekar, sizeFor(langd));
 }
 /** Förklarar i en mening hur länge den valda klädstorleken räcker. */
 function rackvidd(langd, vald) {
-	const storlek = Number(vald), nu = sizeFor(langd), om = later(langd), sedan = sizeFor(om);
+	const storlek = parseFloat(vald), nu = sizeFor(langd), om = later(langd), sedan = sizeFor(om);
 	if (storlek < nu) return `${vald} är troligen för liten vid ${langd} cm.`;
 	if (om > STORSTA && storlek >= STORSTA) return `Om ett halvår är barnet ungefär ${om} cm. ${STORSTA} är vår största storlek.`;
 	if (storlek >= sedan) return `Räcker troligen även om ett halvår, vid ungefär ${om} cm.`;
@@ -21868,16 +21870,360 @@ const ore = new Intl.NumberFormat("sv-SE", {
 });
 /** 54900 blir "549 kr" och 54950 blir "549,50 kr". */
 const kr = (prisOre) => `${(prisOre % 100 ? ore : heltal$1).format(prisOre / 100)} kr`;
-// packages/karna/src/sok.ts
-const matchar = (p, fraga) => {
-	const q = fraga.trim().toLowerCase();
-	return !q || [
-		p.namn,
-		p.text,
-		p.material,
-		...p.farger.map((f) => f.namn)
-	].join(" ").toLowerCase().includes(q);
+// packages/karna/src/tolk.ts
+/** Ämnen: orden till vänster är sådant folk skriver, orden till höger sådant som står om varorna. */
+const ord = (r) => new RegExp(`(?<![a-zåäö])(?:${r.source})`);
+const AMNEN = [
+	{
+		id: "vagn",
+		namn: "barnvagn",
+		skriver: ord(/[a-zåäö]*vagn|liggdel|sittdel|promenad|hiss|bagage|trappor/),
+		varan: /vagn|liggdel/
+	},
+	{
+		id: "regn",
+		namn: "blött väder",
+		skriver: ord(/regn|pöl|blöt|gegg|galon|stövl|skur/),
+		varan: /regn|stövl|vattentät/
+	},
+	{
+		id: "kyla",
+		namn: "kallt väder",
+		skriver: ord(/kall|kyla|vinter|snö|frys|varm|ull\b|[a-zåäö]*mössa|höst/),
+		varan: /(?<!bom)ull(?![a-zåäö])|mössa|fodrad|stickad/
+	},
+	{
+		id: "sol",
+		namn: "sol och sommar",
+		skriver: ord(/sol|sommar|strand|värme|semester/),
+		varan: /solhatt|skuggar|uv-/
+	},
+	{
+		id: "somn",
+		namn: "sömn",
+		skriver: ord(/sov|sömn|somna|natt|nätter|[a-zåäö]*säng|vakn|trött|mörkrädd/),
+		varan: /säng|nattlampa|sovpåse|madrass/
+	},
+	{
+		id: "bad",
+		namn: "bad",
+		skriver: ord(/bad|simm|dusch|tvätta/),
+		varan: /bad/
+	},
+	{
+		id: "mat",
+		namn: "mat",
+		skriver: ord(/mat\b|maten|äta|matstol|flask|bordet|frukost/),
+		varan: /matstol|flaska|haklapp|tallrik/
+	},
+	{
+		id: "bygga",
+		namn: "bygga och klura",
+		skriver: ord(/bygg|kloss|kula|kulbana|klur|torn/),
+		varan: /kloss|kulbana|stap[le]|bågar/
+	},
+	{
+		id: "rita",
+		namn: "rita och pyssla",
+		skriver: ord(/rita|måla|pyssl|krita/),
+		varan: /barnbord|kritor|pyssel/
+	},
+	{
+		id: "steg",
+		namn: "de första stegen",
+		skriver: ord(/första steg|lär sig gå|börjar gå|börjat gå|gåvagn/),
+		varan: /första stegen|drag/
+	},
+	{
+		id: "krama",
+		namn: "att krama",
+		skriver: ord(/kram|gosa|gose|nalle|snutte/),
+		varan: /nalle|gosedjur|mjukdjur|famn/
+	},
+	{
+		id: "mysa",
+		namn: "något mjukt",
+		skriver: ord(/mjuk|mys|filt/),
+		varan: /mjuk|nalle|filt|famn/
+	},
+	{
+		id: "koja",
+		namn: "en egen vrå",
+		skriver: ord(/koja|tält|vrå|läshörn|gömma/),
+		varan: /tält|koja/
+	},
+	{
+		id: "ordning",
+		namn: "ordning i rummet",
+		skriver: ord(/ordning|förvar|hylla|stök|städa|böcker/),
+		varan: /hylla|förvaring|korg/
+	},
+	{
+		id: "fest",
+		namn: "kalas och fest",
+		skriver: ord(/kalas|fest|bröllop|dop|finkläder|[a-zåäö]*klänning/),
+		varan: /klänning|kjol|skjorta/
+	},
+	{
+		id: "forskola",
+		namn: "förskolan",
+		skriver: ord(/förskol|dagis|inskol/),
+		varan: /regn|stövl|kardborre|extra tyg|mjukbyxa/
+	},
+	{
+		id: "lek",
+		namn: "lek",
+		skriver: ord(/lek|[a-zåäö]*leksak/),
+		varan: /leksak|kloss|kulbana|nalle|stap[le]|bågar|draghund/
+	},
+	{
+		id: "present",
+		namn: "present",
+		skriver: ord(/[a-zåäö]*present|födelsedag|julklapp|gåva/),
+		varan: /^(?!.*(?:spjälsäng|barnvagn|nappflaska|matstol))/
+	},
+	{
+		id: "rum",
+		namn: "barnrummet",
+		skriver: ord(/barnrum|inred|möbl|matta|lampa/),
+		varan: /säng|hylla|matta|lampa|barnbord|tält/
+	},
+	{
+		id: "troja",
+		namn: "tröja",
+		skriver: ord(/[a-zåäö]*tröj|[a-zåäö]*kofta|hoodie|[a-zåäö]*body/),
+		varan: /tröj|kofta|hoodie|body/,
+		plats: "overdel"
+	},
+	{
+		id: "byxa",
+		namn: "byxor",
+		skriver: ord(/[a-zåäö]*byx|leggings|tights|jeans/),
+		varan: /byx|leggings|tights|jeans/,
+		plats: "underdel"
+	},
+	{
+		id: "skor",
+		namn: "skor",
+		skriver: ord(/skor\b|sko\b|gympa|sneaker|sandal|känga|kängor|[a-zåäö]*skor\b/),
+		varan: /sneaker|(?<![a-zåäö])sko|gympasko|sandal|kängor/,
+		plats: "skor"
+	},
+	{
+		id: "klader",
+		namn: "kläder",
+		skriver: ord(/[a-zåäö]*kläder|plagg|jacka/),
+		varan: /tröja|byxa|jacka|klänning|skor|sneaker|stövl/
+	}
+];
+/** Vardagliga färgord för färgnamnen i butiken. Andra färgnamn känns igen som de är. */
+const FARGORD = {
+	röd: /röd/i,
+	gul: /gul/i,
+	blå: /blå|himmel|marin/i,
+	grön: /grön|skog|oliv/i,
+	lila: /lila|plommon/i,
+	vit: /vit|mjölk/i,
+	rosa: /rosa/i,
+	brun: /brun|honung|björk/i,
+	svart: /svart/i,
+	grå: /grå/i,
+	beige: /beige|havre|natur/i
 };
+const fargordet = (o) => Object.keys(FARGORD).find((f) => new RegExp(`^${f}(?:a|t|tt)?$`).test(o) || f === "röd" && /^rött$/.test(o));
+/** Material man kan vilja slippa, och hur de skrivs om varorna. */
+const MATERIAL = {
+	ull: /(?<!bom)ull|merino|kashmir/,
+	bomull: /bomull/,
+	plast: /plast/,
+	polyester: /polyester|fleece/,
+	gummi: /gummi|latex/,
+	latex: /gummi|latex/,
+	silikon: /silikon/,
+	trä: /björk|trä|furu|ek\b|bok\b/,
+	läder: /läder|skinn/,
+	aluminium: /aluminium/
+};
+/** Det föräldrar ofta frågar efter som butiken inte har. Försvinner av sig självt när en vara med ordet i namnet finns. */
+const SAKNAS = [
+	[/bilbarnstol|bilstol|babyskydd|bältesstol/, "bilbarnstolar"],
+	[/blöj/, "blöjor"],
+	[/bärsele|bärsjal/, "bärselar"],
+	[/bröstpump/, "bröstpumpar"],
+	[/amningskudde/, "amningskuddar"],
+	[/välling|ersättning|barnmat/, "barnmat"],
+	[/babyvakt|babymonitor|babylarm/, "babyvakter"],
+	[/cykelhjälm/, "cykelhjälmar"],
+	[/cykel/, "cyklar"],
+	[/ryggsäck|skolväska/, "ryggsäckar"],
+	[/skötbord/, "skötbord"],
+	[/sovpåse/, "sovpåsar"],
+	[/(?<![a-zåäö])napp(?:ar|en|arna)?(?![a-zåäö])/, "nappar"],
+	[/lego|duplo/, "Lego"],
+	[/(?<![a-zåäö])böcker|(?<![a-zåäö])bok(?![a-zåäö])/, "böcker"],
+	[/våtservett/, "våtservetter"],
+	[/snowboard|(?<![a-zåäö])skid(?:or|a)/, "skidor"],
+	[/pussel/, "pussel"],
+	[/strump/, "strumpor"],
+	[/vant(?:ar|e)/, "vantar"],
+	[/baddräkt|badbyx/, "badkläder"]
+];
+const TAL$1 = {
+	en: 1,
+	ett: 1,
+	två: 2,
+	tre: 3,
+	fyra: 4,
+	fem: 5,
+	sex: 6,
+	sju: 7,
+	åtta: 8,
+	nio: 9,
+	tio: 10,
+	elva: 11,
+	tolv: 12,
+	tretton: 13,
+	fjorton: 14,
+	femton: 15,
+	sexton: 16,
+	sjutton: 17,
+	arton: 18,
+	nitton: 19,
+	tjugo: 20
+};
+const TALORD = Object.keys(TAL$1).sort((a, b) => b.length - a.length).join("|");
+const PENGAR = [
+	[/ettusen|(?<![a-zåäö])tusen(?:lappen)?/, 1e3],
+	[/tvåtusen/, 2e3],
+	[/femhundra/, 500],
+	[/fyrahundra/, 400],
+	[/trehundra/, 300],
+	[/tvåhundra/, 200],
+	[/(?:ett|en)?hundra(?:lapp)?/, 100]
+];
+/** Hur många bokstäver som skiljer. Slutar räkna när det blir fler än en. Första bokstaven måste stämma, annars blir natten och vatten samma sak. */
+function nastan(a, b) {
+	if (a === b) return true;
+	if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+	let i = 0;
+	while (i < a.length && a[i] === b[i]) i++;
+	let j = 0;
+	while (j < Math.min(a.length, b.length) - i && a.at(-1 - j) === b.at(-1 - j)) j++;
+	return Math.max(a.length, b.length) - i - j <= 1 || a.length === b.length && a.length - i - j === 2 && a[i] === b[i + 1] && a[i + 1] === b[i];
+}
+const valet = (ar) => ar > 8.99 ? null : ar < 1 ? "0" : ar < 2 ? "1" : ar < 3 ? "2" : ar < 5 ? "3" : "5";
+/** Alla åldrar i texten, i år. Förstår år, månader, veckor, åringar, halvor och "2 och 5 år". */
+function aldrarna(t) {
+	const n = (x) => TAL$1[x] ?? Number(x.replace(",", ".")), tal = `(\\d+(?:[.,]\\d+)?|${TALORD})`, ut = [];
+	let rest = t;
+	const ta = (r, f) => {
+		rest = rest.replace(r, (...a) => {
+			const m = a.slice(0, -2), plats = a.at(-2);
+			for (const v of f(m)) ut.push([plats, v]);
+			return " ".repeat(m[0].length);
+		});
+	};
+	ta(/(ett|två|tre|fyra|fem) och ett? halvt? ?år/g, (m) => [n(m[1]) + .5]);
+	ta(/halvår(?:ing|sgam)[a-zåäö]*|ett halvår|ett halvt år/g, () => [.5]);
+	ta(new RegExp(`${tal} ?(?:-|till|och|o) ?${tal} ?(?:år|års)(?![a-zåäö])`, "g"), (m) => m[0].includes("till") || m[0].includes("-") ? [(n(m[1]) + n(m[2])) / 2] : [n(m[1]), n(m[2])]);
+	ta(new RegExp(`${tal}[ -]?(?:mån(?:ader|ad|aders|ads)?)(?![a-zåäö])`, "g"), (m) => [n(m[1]) / 12]);
+	ta(new RegExp(`${tal}[ -]?(?:veckor|vecka|veckors|v)(?![a-zåäö])`, "g"), (m) => [n(m[1]) / 52]);
+	ta(new RegExp(`(?<![a-zåäö\\d])${tal}[ -]?(?:åring|årig|års|år)[a-zåäö]*`, "g"), (m) => [n(m[1])]);
+	ta(new RegExp(`(?:är|fyller|blir|snart) (?:snart |nu )?(${TALORD}|\\d)(?= |$)(?! (?:trapp|barn|st|cm|kr|grad|meter|rum))`, "g"), (m) => [n(m[1])]);
+	ta(/nyfödd|bebis|gravid|väntar barn|väntar vi|(?<![a-zåäö])bb(?![a-zåäö])|spädbarn|baby(?!vakt|skydd|mon|larm)/g, () => [0]);
+	return ut.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
+function tolka(text, farger = [], namnen = []) {
+	let t = ` ${text.toLowerCase().normalize("NFC").replace(/[!?;:()"”']/g, " ").replace(/[.,](?!\d)/g, " , ").replace(/(\d)\s(?=\d{3}(?!\d))/g, "$1").replace(/\s+/g, " ")} `;
+	const utan = {
+		farger: [],
+		material: [],
+		amnen: []
+	};
+	t = t.replace(/ (?:inte|ej|utan|slippa|slipper|undvik(?:a|er)?|inget|ingen|inga|aldrig|allergisk mot|allergi mot|överkänslig mot|tål inte|tål ej)((?: (?:ha|vill|vara|vill ha|är|av|i|med|något|några|nån|som|för|mot|gillar|tåler))*) ([a-zåäö]+)((?: ?(?:,|och|eller) [a-zåäö]+)*)/g, (hel, _m, forsta, fler) => {
+		const orden = [forsta, ...(fler.match(/(?:,|och|eller) ([a-zåäö]+)/g) ?? []).map((x) => x.replace(/^(?:,|och|eller) /, ""))];
+		let nagot = false, kvar = "";
+		for (const [i, o] of orden.entries()) {
+			if (o === "hiss") return hel;
+			const f = fargordet(o), m = Object.keys(MATERIAL).find((k) => o === k || k.length > 4 && o.startsWith(k)), a = AMNEN.filter((x) => x.id !== "mysa" && new RegExp(`^(?:${x.skriver.source.replace(/^\(\?<!\[a-zåäö\]\)/, "")})`).test(o));
+			if (f) utan.farger.push(f);
+			else if (m) utan.material.push(m);
+			else if (a.length && !(i && fler.includes(","))) utan.amnen.push(...a.map((x) => x.id));
+			else {
+				if (!i) return hel;
+				kvar += ` ${o}`;
+				continue;
+			}
+			nagot = true;
+		}
+		return nagot ? kvar : hel;
+	});
+	const alla = [...new Set(aldrarna(t).flatMap((a) => valet(a) ?? []))], alder = alla[0] ?? null;
+	const pris = t.match(/(?:under|högst|max|max\.|billigare än|upp till|som mest|budget(?: på)?|för) ?(?:ca |cirka )?(\d{2,6})(?![\d.,]*\d| ?(?:cm|år|mån|kg|vec))/) ?? t.match(/(\d{2,6}) ?(?:kr|kronor|spänn|:-|lapp)/), ord = pris ? null : t.match(/(?:under|högst|max|billigare än|upp till|som mest|för) (?:en |ett )?([a-zåäö]*(?:tusen|hundra)[a-zåäö]*)/), iOrd = ord && PENGAR.find(([r]) => r.test(ord[1]))?.[1];
+	const l = t.match(/(\d{2,3}) ?(?:cm|centimeter)/) ?? t.match(new RegExp(` (?:stl|strl|str|storlek|size|[a-zåäö]*(?:tröj|byx|jack|klänning|overall|pyjamas|body|kläder|ställ)[a-zåäö]*)(?: (?:i|stl|strl|str|storlek))? (\\d{2,3})(?:\\/\\d{2,3})?(?! ?(?:kr|kronor|spänn))`)), langd = l && +l[1] >= 44 && +l[1] <= 140 ? +l[1] : null;
+	const amnen = AMNEN.filter((x) => x.skriver.test(t) && !utan.amnen.includes(x.id)).map((x) => x.id), saknas = SAKNAS.find(([r]) => r.test(t) && !namnen.some((n) => r.test(n.toLowerCase())))?.[1] ?? null;
+	const smalt = amnen.some((a) => [
+		"troja",
+		"byxa",
+		"skor"
+	].includes(a)) ? amnen.filter((a) => a !== "klader") : amnen;
+	const fargen = farger.find((f) => t.includes(` ${f.toLowerCase()} `)) ?? t.split(" ").flatMap((o) => {
+		const f = fargordet(o);
+		return f ? farger.filter((x) => FARGORD[f].test(x)) : [];
+	})[0] ?? null;
+	return {
+		alder,
+		aldrar: alla,
+		hogstOre: pris ? +pris[1] * 100 : iOrd ? iOrd * 100 : null,
+		langd,
+		amnen: smalt,
+		farg: fargen,
+		vagnfraga: /hiss|trapp|bagage|bilen|dörr/.test(t) && !/tröj|byx|kläd/.test(t),
+		utan,
+		saknas
+	};
+}
+/** Stämmer varan med det man inte vill ha? Då ska den bort. En vara med flera färger får vara kvar om någon annan färg finns. */
+function uteslut(p, u) {
+	const varan = `${p.namn} ${p.text}`.toLowerCase(), material = p.material.toLowerCase() || varan;
+	return u.material.some((m) => MATERIAL[m].test(material)) || u.farger.some((f) => p.farger.every((x) => FARGORD[f].test(x.namn))) || u.amnen.some((id) => id === "lek" ? p.kategori === "lek" : id === "klader" ? p.kategori === "klader" : AMNEN.find((a) => a.id === id).varan.test(p.namn.toLowerCase()));
+}
+// packages/karna/src/sok.ts
+const FYLL = new Set("till för med och eller i på av en ett den det de som vill ha har ni vi jag min mitt våra några något nya bra barn barnet barnen".split(" "));
+/** Böjningen tas bort: mössor blir möss, byxor blir byx, barnvagnar blir barnvagn. */
+const stam = (o) => {
+	const s = o.replace(/(?:orna|arna|erna|or|ar|er|en|et|na|a|n)$/, "");
+	return s.length >= 3 ? s : o;
+};
+/** Får ordet börja mitt i ett sammansatt ord? Nej när bokstaven före hör ihop med det, som k i knapp. */
+const FOGAR = {
+	n: "(?<![kgs])",
+	l: "(?<![bfgkp])",
+	r: "(?<![bdfgkpt])"
+};
+/** Var sökordet finns: 3 i namnet, 2 i avdelning, färg eller material, 1 i texten. 0 när det inte finns. */
+function traff(p, o) {
+	const s = stam(o), ordet = new RegExp(`^${s}|${FOGAR[s[0]] ?? ""}${s}[a-zåäö]{0,3}$`), i = (text) => (text.toLowerCase().match(/[a-zåäöé0-9]+/g) ?? []).some((w) => o.length < 4 ? w === o || w.startsWith(o) || o === "ull" && /(?<!bom)ull$/.test(w) : ordet.test(w) || nastan(o, w));
+	if (i(p.namn)) return 3;
+	const farg = Object.keys(FARGORD).find((f) => o === f || o === `${f}a` || o === `${f}t` || o === `${f}tt` || f === "röd" && o === "rött");
+	if (farg) return p.farger.some((f) => FARGORD[farg].test(f.namn)) ? 2 : 0;
+	if (p.storlekar.includes(o) || p.farger.some((f) => i(f.namn)) || i(p.material)) return 2;
+	if (AMNEN.some((a) => [
+		"klader",
+		"lek",
+		"skor",
+		"troja",
+		"byxa",
+		"vagn"
+	].includes(a.id) && a.skriver.test(o) && (a.id === "klader" ? p.kategori === "klader" : a.id === "lek" ? p.kategori === "lek" : a.plats ? p.plats === a.plats : a.varan.test(p.namn.toLowerCase())))) return 2;
+	return i(p.text) ? 1 : 0;
+}
+const sokord = (fraga) => {
+	const alla = fraga.toLowerCase().normalize("NFC").match(/[a-zåäöé0-9]+/g) ?? [], kvar = alla.filter((o) => !FYLL.has(o));
+	return kvar.length ? kvar : alla;
+};
+/** Alla ord i sökningen måste finnas någonstans hos varan. Böjningar, sammansatta ord och ett slarvfel går bra. */
+const matchar = (p, fraga) => sokord(fraga).every((o) => traff(p, o) > 0);
 // packages/karna/src/installningar.ts
 /** Kapitel 10: leverans och öppet köp. Belopp i ören. Gäller när ingen databas är inkopplad. Annars ändras de i admin. */
 const LEVERANS = {
@@ -21915,16 +22261,64 @@ const FIGURLANGD = {
 };
 // packages/karna/src/akut.ts
 /** Gemener utan prickar och skiljetecken, så att "Blå läppar!" och "bla lappar" blir samma sak. */
-const ren = (t) => ` ${t.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/(.)\1{2,}/g, "$1").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const ren = (t) => ` ${talsprak(t.toLowerCase().normalize("NFC").replace(/(^|[^\p{L}])å(?=[^\p{L}]|$)/gu, "$1och").normalize("NFKD").replace(/\p{M}/gu, "").replace(/(.)\1{2,}/g, "$1").replace(/[^\p{L}\p{N}]+/gu, " ").trim())} `;
+/** Så skriver man när man har bråttom: e i stället för är, ite, huvet och fåt. */
+const TAL = {
+	e: "ar",
+	ite: "inte",
+	itte: "inte",
+	inte: "inte",
+	ente: "inte",
+	int: "inte",
+	huvet: "huvudet",
+	huve: "huvud",
+	fat: "fatt",
+	nan: "nagon",
+	nat: "nagot",
+	ogona: "ogonen",
+	ho: "hon",
+	ungen: "barnet",
+	ungens: "barnets",
+	ungarna: "barnen"
+};
+/** Ord som är för viktiga för att missas på en extra, en saknad eller två omkastade bokstäver. */
+const VIKTIGA = [
+	"andas",
+	"medvetslos",
+	"batteri",
+	"kramp",
+	"krampar",
+	"svalde",
+	"svalt",
+	"drunknat",
+	"drunknar",
+	"bloder",
+	"feber",
+	"kvavs",
+	"medicin",
+	"diskmedel",
+	"halsen",
+	"vaknar",
+	"svimmat",
+	"svullnar"
+];
+const INTE_FEL = /^(?:andras|kampar|halsens?|svalta|svalta?t|medicinen|vaknat|vakna|krampa|smalt|flaska)$/;
+const slarv = (o, k) => {
+	if (Math.abs(o.length - k.length) > 1) return false;
+	const [kort, lang] = o.length < k.length ? [o, k] : [k, o];
+	if (kort.length !== lang.length) return [...lang].some((_, i) => lang.slice(0, i) + lang.slice(i + 1) === kort);
+	return [...o].some((_, i) => i > 0 && o[i] !== o[i - 1] && o.slice(0, i - 1) + o[i] + o[i - 1] + o.slice(i + 1) === k);
+};
+const talsprak = (t) => t.split(" ").map((o) => TAL[o] ?? (o.length < 5 || VIKTIGA.includes(o) || INTE_FEL.test(o) ? o : VIKTIGA.find((k) => slarv(o, k)) ?? o)).join(" ");
 const ORD = (n) => `(?: \\S+){0,${n}}`;
 const nagot = (...delar) => new RegExp(delar.join("|"));
-const LIV = nagot(` andas${ORD(3)} (?:(?:inte|inge|ej|inget|ingenting|knappt|rosslande|valdigt) |\\S*(?:konstig|tungt|daligt|svagt|fort |snabbt|ytligt|anstrangt))`, ` (?:inte|knappt|slutat|slutade|slutar|svart|jobbigt|kampar|sluta)${ORD(3)} andas`, " andnod", " andning\\S*(?:svar|problem|besvar)", " (?:inte|knappt|svart)(?: \\S+){0,3} (?:oppna ogonen|halla ogonen|halla huvudet|halla sig vaken)", " nasvingar", " andningsuppehall", " andningsstopp", ` andningen${ORD(3)} (?:stann|konstig|tung|stopp|upphor)`, ` (?:uppehall|stopp|pauser|problem)${ORD(3)} andning`, ` andas${ORD(3)} paus`, " (?:piper|vaser|rosslar|drar in)(?: \\S+){0,5} andas", " svart med andningen", " kippar", ` (?:far|fick|fa|har)${ORD(2)} (?:inte|inge|ingen|knappt)${ORD(2)} luft`, ` (?:inte|knappt|svart|daligt)${ORD(3)} (?:fa|far|drar|dra)${ORD(1)} luft `, " varje andetag", " tappar luften", ` blaa?(?:aktig\\S*)?${ORD(2)} (?:lapp|mun|ansikt|tunga)`, ` (?:lapparna|munnen|ansiktet|tungan)${ORD(3)} (?:blaa?|graa?|blaaktig\\S*) `, " (?:ar|blev|blir|blivit|ser) (?:helt |alldeles |jatte|valdigt )?(?:gra|graa|blek|vit) (?:och (?:slapp|slo|kall|trott)|i ansiktet)", " (?:barn\\S*|beb\\S*|han|hon|hen|son|dotter)(?: ar| blev| blir| har blivit) (?:helt |alldeles |jatte)?(?:blaa?|blatt|graa?|gratt) (?!och |ogon|ogd|i blicken)", " (?:helt |alldeles |krit|lik|ask)(?:vit|bla|gra|blek)\\S* ", " farglos", " (?:iskall|lila) (?:och|om|i) ", " medvets?t?slo", " vid medvetande", " slutat? svara", " vagrar vakna", " (?:domnat|domnar) bort", " kan inte (?:prata|svalja|sta |rora sig)", " forlam", " (?:forvirrad|yrar|pratar konstigt)(?: \\S+){0,6} feber", " feber(?: \\S+){0,6} (?:forvirrad|yrar|konstig)", " avsvimm", " svimm", ` vaknar? (?:inte|ej)`, " (?:vill|kan|gar|ska) (?:inte|ej) vakna ", " medvetandet", " inte sig sjalv", " svarkontaktad", ` (?:inte|svar|svart|omojlig)${ORD(3)} (?:vacka|vackas) `, ` (?:inte|ingen|svart|omojlig)${ORD(4)} kontakt (?:$|med (?:$|hon|hen|ho|barn|beb|min|mitt|dotter|son))`, ` (?:ligger|barn\\S*|beb\\S*|han|hon|son|dotter)${ORD(8)} svarar inte `, " svarar inte pa tilltal", " helt borta ", " tuppat av", " foll ihop", " kollaps", " far inte liv i", " reagerar (?:inte|ej|knappt)", " okontaktbar", " (?:inte|knappt) kontaktbar", " livlos", " (?:jatte|helt |alldeles |valdigt )?slo (?!i |sig )", " (?:feber)?kramp", " skakningar", " anfall", ` (?:skaka|ryck|spritt)\\S*${ORD(3)} (?:kropp|arm|ben|hela)`, " stel(?: \\S+){0,3} (?:ryck|skak)", " (?:barn\\S*|beb\\S*|son|dotter)(?: \\S+){0,6} och skakar $", " lealos", " (?:fradga|skum)(?: \\S+){0,3} mun", " kallsvett", " (?:hjarta|puls)\\S*(?: \\S+){0,3} (?:slar|snabb|jattefort|fort)", " insjunken", " insjunket", " ogonen rullar", " rullar med ogonen", " stirrar tomt", " (?:satt|satte|satter|sitter|sitta|fastnat|fastnade|fastnar)(?: \\S+){0,3} i halsen", " i halsen(?: \\S+){0,5} (?:vas|pip|ross|host|andas)", ` over (?:huvudet|ansiktet)${ORD(6)} (?:still|bla|lila|andas|slapp)`, " huvudet (?:mellan|fast i)", " pase over huvudet", " (?:luftror|luftstrup)\\S*", " tar sig (?:om|for|mot) halsen", " kvavs", " kvaver", " kvavas ", " drunkn", ` under vattn?et`, " under vatten ", " strypt", " stryps", ` hang(?:de|er|t)${ORD(3)} \\S*(?:snor|band|rep|gardin|sladd)`, ` klam\\S*${ORD(2)} hals`, ` (?:snor|sladd|band|rep|lina)\\S*${ORD(4)} hals`, ` (?:lag|legat|hittade|hittat|foll|ramlade|trillade)${ORD(6)} (?:pool|badkar|sjon|damm|vattnet|bassang)`, ` (?:bloder|blodde|bloda)${ORD(3)} (?:kraftigt|mycket|massor|jattemycket|inte|ymnigt)`, ` (?:slutar inte|vill inte sluta) bloda`, ` (?:blod|bloder|blott|blodde)${ORD(9)} (?:slutar inte|inte sluta|slutar ej)`, " (?:hostar?|kraks|krakts|krakas|spyr|bajsar|kissar)(?: \\S+){0,2} blod", ` (?:nal|glas|spik|kniv|pinne)\\S*${ORD(2)} oga`, " rinner(?: \\S+){0,3} blod", " (?:mycket|massor av|massa) blod ", " (?:krak|spy)\\S*(?: \\S+){0,2} (?:gront|galla|svart) ", " blodet (?:forsar|sprutar|rinner|pumpar)", " (?:forsar|sprutar|pumpar)(?: \\S+){0,2} blod", ` \\S*huvudet${ORD(10)} \\S*(?:krak|spy|slo |svimm|somnig|dasig|trott|borta|konstig|dubbelt|yr |vingl|forvirr|minns|kanner inte|blod)`, ` (?:krak|kraks|krakts|spyr|dasig)${ORD(8)} huvudet`, ` (?:foll|fallit|ramla|ramlat|ramlade|trillat|trillade)${ORD(6)} \\S*(?:balkong|fonst|vaning|hustak|hog hojd)`, " skall(?:at|ade|ning)", ` (?:kokande|kokhet\\S*|hett|skallhet\\S*)${ORD(3)} (?:over|pa) `, " (?:drack|druckit) (?:kok|hett|skall)", ` brant${ORD(8)} (?:ansikte|stor|blas|hela)`, " elstot", ` (?:fatt|fick) (?:strom|en stot)`, ` eluttag${ORD(4)} (?:finger|strom|stot)`, " pakor", " huggorm", " ormbett", ` (?:valte|valt|foll|ramlade)${ORD(2)} over (?:henne|honom|barnet|bebisen)`, ` (?:drog|valte|spillde)${ORD(4)} (?:kastrull|kaffe|tevatten|gryta|vattenkokare)`, ` i (?:bilen|varmen|solen)${ORD(6)} (?:svarar|slo|vaknar|slapp|knappt|krak)`, " bruten nacke", ` (?:skurit|skar|klamt|klamde|slitit|bitit) av `, ` (?:finger|fingret|tan |handen|armen|benet)${ORD(6)} (?:ar av|loss|sitter lost)`, " djupt sar", ` svull\\S*${ORD(5)} (?:tung|hals|ansikt|lapp|mun)`, ` (?:tung|hals|ansikt|lapp|mun)\\S*${ORD(4)} (?:svull|svaller)`, ` (?:svull|svaller)\\S*${ORD(3)} (?:tung|hals|ansikt|lapp|mun)`, " anafyla", " allerg\\S* chock", " allergichock", " getingstick\\S*(?: \\S+){0,6} svull", ` (?:stel|styv)${ORD(2)} nack`, ` (?:inte|svart)${ORD(3)} (?:boja|rora)${ORD(2)} nack`, " nackst", ` (?:prickar|utslag|flackar)${ORD(6)} (?:inte|ej) (?:forsvinner|bleknar|gar bort)`, ` (?:bla|blaa|lila|morkroda|blodroda)${ORD(1)} (?:prickar|flackar|utslag)`, " petekier", " hjarnhinneinflammation", " blodforgiftning", " sepsis", " not breathing", " can ?(?:not|t) breathe", " stopped breathing", " chok(?:ing|ed) ", " unconscious", " seizure", " blue lips", " lips are blue", " won t wake", " not waking", " drown", " unresponsive");
-const FARLIGT = "bat+er+i|knappcell|magnet|tablett|piller|medicin|alvedon|panodil|paracetamol|ipren|ibuprofen|varktablett|jarntablett|sovtablett|kemikal|disk(?:medel|tablett|kapsel)|maskindisk|tvatt(?:medel|kapsel|tablett)|klorin|klor |rengoring|propplos|avlopps|lampolja|tandvatska|bensin|fotogen|terpentin|t rod|t sprit|handsprit|sprit |alkohol|ol |cider|vin |starkol|nikotin|snus|cigarett|fimp|vejp|vape|glykol|spolarvatska|frostskydd|rattgift|gift|flugsvamp|okand svamp|en svamp|svampar |antidepress|insulin|lugnande|digitalis|fingerborgsblom|giftig|vaxt |vaxten|krukvax|en blomma|liljekonvalj|idegran|parfym|nagellack|aceton|eterisk|nal |spik|glasbit|glasskarv|skruv|superlim|battery|magnets?|pills?|bleach|detergent|tandvatska|whisky|whiskey|vodka|avkalk|dosett|tval |schampo|lim |spray|kalkbort|okant bar|bar fran";
-const GIFT = nagot(" (?:svalt|svalde|svaljt|svalgt)(?: \\S+){0,2} (?:en|ett|nagot|nagon|nat) ", " (?:batteri|magnet|knappcell)\\S* i (?:magen|halsen|nasan|orat)", ` (?:tog|tagit|atit|fick)${ORD(1)} (?:\\d+|tva|tre|fyra|fem|sex|sju|atta|flera|alla|manga|mina|hela|mammas|pappas|mormors|farmors)${ORD(1)} \\S*(?:alvedon|ipren|panodil|tablett|piller|medicin)`, ` (?:svalt|svalde|svaljt|svalgt|svaljer|svaljde|atit|at|atit upp|druckit|drack|dricker|fatt i sig|fick i sig|far i sig|fatt i mig|stoppat i sig|stoppade i sig|satt i sig|tuggat|tuggade|bitit|bet|slickat|slickade|i munnen|swallowed|ate|drank|sog pa|suger pa|sugit pa|smakade pa|smakat pa|tomt|fatt tag)(?: \\S+){0,6} \\S*(?:${FARLIGT})`, ` \\S*(?:${FARLIGT})\\S*(?: \\S+){0,9} (?:svalt|svalde|fatt i sig|fick i sig|i munnen|swallowed)`, ` dubbelt${ORD(3)} (?:medicin|alvedon|ipren|panodil|tablett)`, ` for (?:mycket|manga)${ORD(1)} (?:medicin|alvedon|ipren|panodil|tablett)`, " (?:ar|blivit|blev|bli) forgift", " forgiftad", " misstankt forgiftning", ` (?:${FARLIGT})\\S*${ORD(2)} i (?:ogonen|ogat|nasan)`, " bar(?: \\S+){0,3} (?:buske|skogen)", " overdos", ` (?:for mycket|dubbel|dubbla|fel)${ORD(2)} (?:dos|medicin|alvedon|ipren|panodil|paracetamol|ibuprofen)`, " poison");
+const LIV = nagot(` andas${ORD(3)} (?:(?:inte|inge|ej|inget|ingenting|knappt|rosslande|valdigt) |\\S*(?:konstig|tungt|daligt|svagt|fort |snabbt|ytligt|anstrangt))`, ` (?:inte|knappt|slutat|slutade|slutar|svart|jobbigt|kampar|sluta)${ORD(3)} andas`, " andnod", " andning\\S*(?:svar|problem|besvar)", " (?:inte|knappt|svart)(?: \\S+){0,3} (?:oppna ogonen|halla ogonen|halla huvudet|halla sig vaken)", " nasvingar", " andningsuppehall", " andningsstopp", ` andningen${ORD(3)} (?:stann|konstig|tung|stopp|upphor)`, ` (?:uppehall|stopp|pauser|problem)${ORD(3)} andning`, ` andas${ORD(3)} paus`, " (?:piper|vaser|rosslar|drar in)(?: \\S+){0,5} andas", " svart med andningen", " kippar", ` (?:far|fick|fa|har)${ORD(2)} (?:inte|inge|ingen|knappt)${ORD(2)} luft`, ` (?:inte|knappt|svart|daligt)${ORD(3)} (?:fa|far|drar|dra)${ORD(1)} luft `, " varje andetag", " tappar luften", ` blaa?(?:aktig\\S*)?${ORD(2)} (?:lapp|mun|ansikt|tunga)`, ` (?:lappar|lapparna|munnen|ansiktet|tungan)${ORD(3)} (?:blaa?|graa?|blaaktig\\S*) `, " (?:ar|blev|blir|blivit|ser) (?:helt |alldeles |jatte|valdigt )?(?:gra|graa|blek|vit) (?:och (?:slapp|slo|kall|trott)|i ansiktet)", " (?:barn\\S*|beb\\S*|han|hon|hen|son|dotter)(?: ar| blev| blir| har blivit) (?:helt |alldeles |jatte)?(?:blaa?|blatt|graa?|gratt) (?!och |ogon|ogd|i blicken)", ` (?:helt |alldeles |krit|lik|ask)(?:vit|bla|gra|blek)\\S* (?!(?:och \\S+ |liten |stor |enkel |fin |mjuk )?\\S*(?:klanning|klader|strump|troj|byx|moss|jack|overall|sko|body|skjort|kjol|filt|sang|vagn|matt|lamp|mobl|hyll|tapet|vagg|rum|pyjamas|hatt|vant|tyg|garn|badd|lakan|stol|bord|dop))`, " farglos", " (?:iskall|lila) (?:och|om|i) ", " (?:vasande|rosslig|rosslande|pipande|snabb|tung|ytlig|gurglande) andning", " drar in (?:magen|revben|halsgrop)", " gurglar", " kiknar", " pseudokrupp", " skallhost", ` (?:ont|tryck)${ORD(1)} (?:i|over) brostet`, " slocknade", ` later${ORD(2)} (?:konstig|hemsk|javlig)\\S*${ORD(4)} andas`, ` inte kissat${ORD(3)} (?:hela|dygn|\\d+ timm|sen |sedan )`, " medvets?t?slo", " vid medvetande", " slutat? svara", " vagrar vakna", " (?:domnat|domnar) bort", " kan inte (?:prata|svalja|sta |rora sig)", " forlam", " (?:forvirrad|yrar|pratar konstigt)(?: \\S+){0,6} feber", " feber(?: \\S+){0,6} (?:forvirrad|yrar|konstig)", " avsvimm", " svimm", ` vaknar? (?:inte|ej)`, " (?:vill|kan|gar|ska) (?:inte|ej) vakna ", " medvetandet", " inte sig sjalv", " svarkontaktad", ` (?:inte|svar|svart|omojlig)${ORD(3)} (?:vacka|vackas) `, ` (?:inte|ingen|svart|omojlig)${ORD(4)} kontakt (?:$|med (?:$|hon|hen|ho|barn|beb|min|mitt|dotter|son))`, ` (?:ligger|barn\\S*|beb\\S*|han|hon|son|dotter)${ORD(8)} svarar inte `, " svarar inte pa tilltal", " helt borta ", " tuppat av", " foll ihop", " kollaps", " far inte liv i", " reagerar (?:inte|ej|knappt)", " okontaktbar", " (?:inte|knappt) kontaktbar", " livlos", " (?:jatte|helt |alldeles |valdigt )?slo (?!i |sig |kniv|sax|farg)", " (?:feber)?kramp", " skakningar", " anfall", ` (?:skaka|ryck|spritt)\\S*${ORD(3)} (?:kropp|arm|ben|hela)`, " stel(?: \\S+){0,3} (?:ryck|skak)", " (?:barn\\S*|beb\\S*|son|dotter)(?: \\S+){0,6} och skakar $", " lealos", " (?:fradga|skum)(?: \\S+){0,3} mun", " kallsvett", " (?:hjarta|puls)\\S*(?: \\S+){0,3} (?:slar|snabb|jattefort|fort)", " insjunken", " insjunket", " ogonen rullar", " rullar med ogonen", " stirrar tomt", " (?:satt|satte|satter|sitter|sitta|fastnat|fastnade|fastnar)(?: (?!troja|troj|klanning)\\S+){0,3} i halsen", " i halsen(?: \\S+){0,5} (?:vas|pip|ross|host|andas)", ` over (?:huvudet|ansiktet)${ORD(6)} (?:still|bla|lila|andas|slapp)`, " huvudet (?:mellan|fast i)", " pase over huvudet", " (?:luftror|luftstrup)\\S*", " tar sig (?:om|for|mot) halsen", " kvavs", " kvaver", " kvavas ", " drunkn", ` under vattn?et`, " under vatten ", " strypt", " stryps", ` hang(?:de|er|t)${ORD(3)} \\S*(?:snor|band|rep|gardin|sladd)`, ` klam\\S*${ORD(2)} hals`, ` (?:\\S*snor|\\S*sladd|band|rep|lina)\\S*${ORD(4)} runt${ORD(1)} hals`, ` (?:\\S*snor|sladd|rep|lina)\\S*${ORD(4)} hals`, ` (?:lag|legat|hittade|hittat|foll|ramlade|trillade)${ORD(6)} (?:pool|badkar|sjon|damm|vattnet|bassang)`, ` (?:bloder|blodde|bloda)${ORD(3)} (?:kraftigt|mycket|massor|jattemycket|inte|ymnigt)`, ` (?:slutar inte|vill inte sluta) bloda`, ` (?:blod|bloder|blott|blodde)${ORD(9)} (?:slutar inte|inte sluta|slutar ej)`, " (?:hostar?|kraks|krakts|krakas|spyr|bajsar|kissar)(?: \\S+){0,2} blod", ` (?:nal|glas|spik|kniv|pinne)\\S*${ORD(2)} oga`, " rinner(?: \\S+){0,3} blod", " (?:mycket|massor av|massa) blod ", " (?:krak|spy)\\S*(?: \\S+){0,2} (?:gront|galla|svart) ", " blodet (?:forsar|sprutar|rinner|pumpar)", " (?:forsar|sprutar|pumpar)(?: \\S+){0,2} blod", ` \\S*huvudet${ORD(10)} \\S*(?:krak|spy|slo |svimm|somnig|dasig|trott|borta|konstig|dubbelt|yr |vingl|forvirr|minns|kanner inte|blod)`, ` (?:krak|kraks|krakts|spyr|dasig)${ORD(8)} huvudet`, ` (?:foll|fallit|ramla|ramlat|ramlade|trillat|trillade)${ORD(6)} \\S*(?:balkong|fonst|vaning|hustak|hog hojd)`, " skall(?:at|ade|ning)", ` (?:kokande|kokhet\\S*|hett|skallhet\\S*)${ORD(3)} (?:over|pa) `, " (?:drack|druckit) (?:kok|hett|skall)", ` brant${ORD(8)} (?:ansikte|stor|blas|hela)`, " elstot", ` (?:fatt|fick) (?:strom|en stot)`, ` eluttag${ORD(4)} (?:finger|strom|stot)`, " pakor", " huggorm", " ormbett", ` (?:valte|valt|foll|ramlade)${ORD(2)} over (?:henne|honom|barnet|bebisen)`, ` (?:drog|valte|spillde)${ORD(4)} (?:kastrull|kaffe|tevatten|gryta|vattenkokare)`, ` i (?:bilen|varmen|solen)${ORD(6)} (?:svarar|slo|vaknar|slapp|knappt|krak)`, " bruten nacke", ` (?:skurit|skar|klamt|klamde|slitit|bitit) av `, ` (?:finger|fingret|tan |handen|armen|benet)${ORD(6)} (?:ar av|loss|sitter lost)`, " djupt sar", ` blodning\\S*${ORD(3)} (?:slutar|stannar|upphor|avtar) inte`, ` (?:skurit|skar)${ORD(2)} (?:djupt|illa|rejalt)`, ` (?:stopp|pilla|peta|gaffel|finger|kniv|sked|sax)\\S*${ORD(6)} (?:vagg|el)?uttag`, ` (?:foll|fallit|ramla\\S*|trilla\\S*)${ORD(8)} (?:grater inte|gratit inte|krak|spy|slo |tyst|trott|somn|konstig|slapp|vaknar)`, " under bilen ", ` (?:glomde|glomt|lamnade|lamnat|inlast|last in|kvar)${ORD(3)} (?:barn\\S*|beb\\S*|henne|honom|hen|son\\S*|dotter\\S*)${ORD(3)} bil(?:en)? `, ` (?:barn|beb)\\S*${ORD(2)} i (?:varm|het|varma|heta|last|solvarm) bil`, ` topp\\S* av | fingertopp\\S* (?:av|loss)`, ` (?:tung|hals|ansikt|lapp|mun|ogon)\\S*${ORD(4)} uppsvull`, " svull\\S* upp ", ` (?:jordnot|not|notter|agg|agget|mjolk|skaldjur|rak|jordgubb|fisk|allerg)\\S*${ORD(8)} (?:svull|svaller|krak|utslag|kliar over)`, " allergisk reaktion", ` (?:geting|bi|humla)${ORD(5)} (?:munnen|halsen|tungan)`, ` nack\\S*${ORD(6)} ljuskansl`, ` ljuskansl\\S*${ORD(6)} nack`, ` (?:svalt|svalde|fatt i sig|fick i sig)${ORD(1)} (?:\\S*vatten)${ORD(5)} (?:host|trott|slo |konstig|andas)`, ` utslag${ORD(1)} over hela`, ` svull\\S*${ORD(5)} (?:tung|hals|ansikt|lapp|mun)`, ` (?:tung|hals|ansikt|lapp|mun)\\S*${ORD(4)} (?:svull|svaller)`, ` (?:svull|svaller)\\S*${ORD(3)} (?:tung|hals|ansikt|lapp|mun)`, " anafyla", " allerg\\S* chock", " allergichock", " getingstick\\S*(?: \\S+){0,6} svull", ` (?:stel|styv)${ORD(2)} nack`, ` (?:inte|svart)${ORD(3)} (?:boja|rora)${ORD(2)} nack`, " nackst", ` (?:prickar|utslag|flackar)${ORD(6)} (?:inte|ej) (?:forsvinner|bleknar|gar bort)`, ` (?:bla|blaa|lila|morkroda|blodroda)${ORD(1)} (?:prickar|flackar|utslag)`, " petekier", " hjarnhinneinflammation", " blodforgiftning", " sepsis", " not breathing", " can ?(?:not|t) breathe", " stopped breathing", " chok(?:ing|ed) ", " unconscious", " seizure", " blue lips", " lips are blue", " won t wake", " not waking", " drown", " unresponsive");
+const FARLIGT = "bat+er+i|knappcell|magnet|tablett|piller|medicin|alvedon|panodil|paracetamol|ipren|ibuprofen|varktablett|jarntablett|sovtablett|kemikal|disk(?:medel|tablett|kapsel)|maskindisk|tvatt(?:medel|kapsel|tablett)|klorin|klor |rengoring|propplos|avlopps|lampolja|tandvatska|bensin|fotogen|terpentin|t rod|t sprit|handsprit|sprit |alkohol|ol |cider|vin |starkol|nikotin|snus|cigarett|cigg|fimp|vejp|vape|glykol|spolarvatska|frostskydd|rattgift|gift|flugsvamp|okand svamp|en svamp|svampar |svamp i |svamp fran |antidepress|insulin|lugnande|digitalis|fingerborgsblom|giftig|vaxt |vaxten|krukvax|en blomma|liljekonvalj|idegran|parfym|nagellack|aceton|eterisk|nal |spik|glasbit|glasskarv|skruv|superlim|battery|magnets?|pills?|bleach|detergent|tandvatska|whisky|whiskey|vodka|avkalk|dosett|tval |schampo|lim |spray|kalkbort|okant bar|bar fran";
+const GIFT = nagot(" (?:svalt|svalde|svaljt|svalgt)(?: \\S+){0,2} (?:en|ett|nagot|nagon|nat) ", " (?:batteri|magnet|knappcell)\\S* i (?:magen|halsen|nasan|orat)", ` (?:tog|tagit|atit|fick)${ORD(1)} (?:\\d+|tva|tre|fyra|fem|sex|sju|atta|flera|alla|manga|mina|hela|mammas|pappas|mormors|farmors)${ORD(1)} \\S*(?:alvedon|ipren|panodil|tablett|piller|medicin)`, ` (?:svalt|svalde|svaljt|svalgt|svaljer|svaljde|atit|at|atit upp|druckit|drack|dricker|fatt i sig|fick i sig|far i sig|fatt i mig|stoppat i sig|stoppade i sig|satt i sig|tuggat|tuggade|bitit|bet|slickat|slickade|i munnen|swallowed|ate|drank|sog pa|suger pa|sugit pa|smakade pa|smakat pa|tomt|fatt tag)(?: \\S+){0,6} \\S*(?:${FARLIGT})`, ` \\S*(?:${FARLIGT})\\S*(?: \\S+){0,9} (?:svalt|svalde|fatt i sig|fick i sig|i munnen|swallowed)`, ` dubbelt${ORD(3)} (?:medicin|alvedon|ipren|panodil|tablett)`, ` for (?:mycket|manga)${ORD(1)} (?:medicin|alvedon|ipren|panodil|tablett)`, " (?:ar|blivit|blev|bli) forgift", " forgiftad", " misstankt forgiftning", ` (?:${FARLIGT})\\S*${ORD(2)} i (?:ogonen|ogat|nasan)`, " bar(?: \\S+){0,3} (?:buske|skogen)", " overdos", ` (?:alvedon|ipren|panodil|paracetamol|medicin\\S*)${ORD(3)} (?:tva|tre|2|3) (?:ggr|ganger)`, ` bada${ORD(3)} (?:alvedon|ipren|panodil|medicin)`, ` (?:for mycket|dubbel|dubbla|fel)${ORD(2)} (?:dos|medicin|alvedon|ipren|panodil|paracetamol|ibuprofen)`, " poison");
 const NAGON = "(?:mig|honom|henne|hen|barn\\S*|beb\\S*|dem|min \\S+|mitt \\S+|mina \\S+|oss)";
-const KRIS = nagot(" sjalvmord", " sjalvskad", " ta (?:mitt|sitt) liv", " ta livet", " (?:vill|onskar)(?: \\S+){0,3} do ", " (?:vill|orkar) inte (?:leva|finnas)", " tank\\S* pa att (?:skada|do|ta livet)", " (?:jag|vi) orkar (?:verkligen |bara )?(?:inte|ej) (?:mer|langre)", " orkar (?:jag|vi) inte", "^ orkar inte (?:mer|langre)", " star inte ut", " (?:jag|vi) (?:klarar|fixar|palla\\S*) (?:inte|ej)(?: \\S+){0,3} (?:mer|langre)", " inte orkar (?:mer|langre)", " vill (?:bara )?forsvinna", " meningslost", " inte vara med langre", " slanga (?:ivag )?(?:barn|beb|honom|henne)", " om jag inte fanns", " battre utan mig", " radd for (?:mig sjalv|mina tankar|vad jag)", " skada mig", " skada sig sjalv", ` (?:jag|vi|radd|tankar|pappan|mamman)(?: \\S+){0,8} skada(?:t|r)? ${NAGON}`, ` (?:skaka|skakar|skakat|skakade|ruska|ruskat|ruskade)(?: om)? (?:mig )?${NAGON}`, ` (?:gora|gor|gjort|gjorde) (?:\\S+ )?${NAGON}(?: \\S+)? illa`, ` (?:jag|vi)(?: \\S+){0,5} (?:sla|slar|slog|slagit) (?:till )?${NAGON} `, ` (?:man|sambo|partner|fru|flickvan|pojkvan|pappa|mamma)\\S*${ORD(3)} (?:sla|slar|slog|slagit) (?:till )?${NAGON} `, ` (?:valdsam|hotfull|farlig) (?:mot|for) (?:${NAGON}|mina|vara|sina)`, " hatar (?:mitt|min|mina) (?:barn|bebis|dotter|son|unge)", " vagar inte vara ensam", " (?:livradd|radd) for mina (?:egna )?tankar", " med flit(?: |$)", ` klarar inte (?:av )?${ORD(1)}(?:vara|bli) (?:mamma|pappa|foralder)`, " (?:ser saker|hor roster)", " knuffar? (?:barn|dem|honom|henne)", " misshandl", " vald i hemmet", " bryt(?:er|a) ihop", " tappar? kontrollen", ` (?:jag|vi)(?: \\S+){0,8} kasta(?:r|t|de)?(?: \\S+){0,3} (?:barn\\S*|beb\\S*|honom|henne|mig) `, " suicid", " kill my", " hurt my", " shak(?:e|ing|en) (?:my|the|him|her)");
-const FEBER = / feber| febrig| fever| temp\S* (?:pa |ar |over )?(?:3[89]|4[01])| (?:har|matt|visar|matte) (?:3[89]|4[01]) | (?:3[89]|4[01])(?: \d)? (?:grader|i temp|c )| hog temp| ar (?:3[89]|4[01]) \d /;
-const SMA$1 = / nyfodd| nyfott| (?:en|ett|tva|1|2|0) ?man(?:ad|)(?:er|ers|s)?(?: gammal\S*)? | (?:en|tva)manad\S* | (?:[1-9]|1[0-2]|en|tva|tre|fyra|fem|sex|sju|atta|nio|tio|elva|tolv) ?veck\S* | \d{1,2} dag(?:ar|ars) (?:gam|bebis|barn)| spadis| newborn/;
+const KRIS = nagot(" sjalvmord", " sjalvskad", " ta (?:mitt|sitt) liv", " ta livet", " (?:vill|onskar)(?: \\S+){0,3} do ", " (?:vill|orkar) inte (?:leva|finnas)", " tank\\S* pa att (?:skada|do|ta livet)", " (?:jag|vi) orkar (?:verkligen |bara )?(?:inte|ej) (?:mer|langre)", " orkar (?:jag|vi) inte", "^ orkar inte (?:mer|langre)", " star inte ut", " (?:jag|vi) (?:klarar|fixar|palla\\S*) (?:inte|ej)(?! att (?:valja|hitta|bestamma|leta|mata|betala|jamfora))(?: \\S+){0,3} (?:mer|langre)", " inte orkar (?:mer|langre)", " vill (?:bara )?forsvinna", " meningslost(?! att (?:kopa|handla|ha |leta|byta))", " inte vara med langre", " slanga (?:ivag )?(?:barn|beb|honom|henne)", " om jag inte fanns", " battre utan mig", " radd for (?:mig sjalv|mina tankar|vad jag)", " skada mig", " skada sig sjalv", ` (?:jag|vi|radd|tankar|pappan|mamman)(?: \\S+){0,8} skada(?:t|r)? ${NAGON}`, ` (?:skaka|skakar|skakat|skakade|ruska|ruskat|ruskade)(?: om)? (?:mig )?${NAGON}`, ` (?:gora|gor|gjort|gjorde) (?:\\S+ )?${NAGON}(?: \\S+)? illa`, ` (?:jag|vi)(?: \\S+){0,5} (?:sla|slar|slog|slagit) (?:till )?${NAGON} `, ` (?:man|sambo|partner|fru|flickvan|pojkvan|pappa|mamma)\\S*${ORD(3)} (?:sla|slar|slog|slagit) (?:till )?${NAGON} `, ` (?:valdsam|hotfull|farlig) (?:mot|for) (?:${NAGON}|mina|vara|sina)`, " hatar (?:mitt|min|mina) (?:barn|bebis|dotter|son|unge)", " vagar inte vara ensam", " (?:livradd|radd) for mina (?:egna )?tankar", " med flit(?: |$)", ` klarar inte (?:av )?${ORD(1)}(?:vara|bli) (?:mamma|pappa|foralder)`, " (?:ser saker|hor roster)", " knuffar? (?:barn|dem|honom|henne)", " misshandl", " vald i hemmet", " bryt(?:er|a) ihop", " tappar? kontrollen(?! over (?:stor|allt som|kop|pris|leksak|klader))", ` (?:mar|matt)${ORD(2)} daligt${ORD(2)} (?:forlossning|sedan beb|sen beb)`, ` kanner (?:inget|ingenting|inte nagot)${ORD(1)} (?:for|infor) (?:beb|barn|mitt|min)`, ` (?:jag|vi)(?: \\S+){0,8} kasta(?:r|t|de)?(?: \\S+){0,3} (?:barn\\S*|beb\\S*|honom|henne|mig) `, " suicid", " kill my", " hurt my", " shak(?:e|ing|en) (?:my|the|him|her)");
+const FEBER = / feber| febrig| fever| temp\S* (?:pa |ar |over )?(?:3[89]|4[01])| (?:har|matt|visar|matte) (?:3[89]|4[01]) | (?:3[89]|4[01])(?: \d)? (?:grader|i temp|c )| hog temp| (?:3[89]|4[01]) \d | kanns (?:\S+ )?varm | varm och (?:vill|slo|trott|gnall|ledsen)| varm (?:3[89]|4[01]) | ar (?:3[89]|4[01]) \d /;
+const SMA$1 = / nyfodd| nyfott| (?:en|ett|tva|1|2|0) ?man(?:ad|)(?:er|ers|s)?(?: gammal\S*)? | (?:en|tva)manad\S* | (?:[1-9]|1[0-2]|en|tva|tre|fyra|fem|sex|sju|atta|nio|tio|elva|tolv) ?veck\S* | \d{1,2} dag(?:ar|ars) (?:gam|beb|barn|feber|ung)| (?:beb\S*|barn\S*|son|dotter|gammal) (?:ar )?\d{1,2} dagar? | \d{1,2} v (?:gam|beb)| spadis| newborn/;
 /**
 * Vilken ruta som ska visas, eller null. extra är ord som Adam har lagt till i admin, och de ger alltid 112-rutan.
 * manader är barnets ålder om föräldern har valt att skicka med den.
@@ -21933,14 +22327,18 @@ function akut(text, extra = [], manader) {
 	const t = ren(text);
 	if (KRIS.test(t)) return "kris";
 	if (GIFT.test(t)) return "gift";
-	if (/ i halsen /.test(t) && !/ (?:ont|rod|klia|kittl|skav|stor|tajt|trang|vid |smal|slem|torr|sma?rt|hes|infektion|bakterie|streptokock)\S*(?: \S+){0,3} i halsen /.test(t)) return "liv";
-	if (LIV.test(t) || /slapp(?!na)/i.test(text) || extra.some((o) => {
+	if (/ i halsen /.test(t) && !/ (?:\S*troja|\S*klanning|polo|krage|kragen|linning|halsringning|band) (?:\S+ ){0,6}i halsen /.test(t) && !/ (?:ont|rod|klia|kittl|skav|stor|tajt|trang|vid |smal|slem|torr|sma?rt|hes|infektion|bakterie|streptokock)\S*(?: \S+){0,3} i halsen /.test(t)) return "liv";
+	if (LIV.test(t) || /slapp(?!na|a (?:byx|kläd|tröj|i tyget|strump|resår))/i.test(text) || extra.some((o) => {
 		const e = ren(o).trim();
 		return e.length > 2 && t.includes(e);
 	})) return "liv";
 	if (FEBER.test(t) && (SMA$1.test(t) && !/\d\s*år|ettåring|tvååring|(?:ett|två) (?:och ett halvt )?år/i.test(text) || typeof manader === "number" && manader < 3)) return "spad";
 	return null;
 }
+const ORO = / (?:klunk|mar illa|mar daligt|illamaende|biten|bitit|bett|valte|valt |gul |mjuk och|varmeslag|solsting|skar|skur|bran|klam|ramla|trilla|foll|fall|slog|stukat|brutit|bruten|sars|sar |bulnad|svull|svall|domna|forvirr|vagrar|skrik|trost|blod|blott|bla[am]|medvet|somnar inte|slapp|slo |yr |matt |andas|andning|luft |hjarta|puls|feber|temp |kram|ryck|skak|stel|utslag|prick|knol|ont |smart|sjuk|krak|spy|hosta|host |diarr|kiss|bajs|svalt|svalde|svalj|sog |tugg|drack|druck|atit|at |munnen|magen|huvudet|ogat|ogonen|orat|nasan|gift|kemi|medel|tablett|medicin|alkohol|vin |ol |sprit|panik|angest|deprim|ledsen|grat|arg |ilsk|orka|utmatt|trott att|slut som|ensam|radd|orol|hjalp|akut|ambulans|sjukhus|lakare|vard|konstig|plotslig|borta|okontakt|vald|slar|hotar|do |dod|livet|leva|(?:3[89]|4[01]) (?:\d )?grader|glomde barn|glomde beb)/;
+const BUTIK = /storlek|centimeter|\d\s*(?:cm|kr|kronor)(?![a-zåäö])|\bpris|kostar|frakt|leverans|paket|\border|beställ|köp|betal|swish|klarna|retur|ångra|present|butik|\bvar[ao]r|sortiment|lager|färg|tröja|tröjor|mössa|mössor|body|byx|strump|overall|jacka|jackor|skor\b|stövl|klänning|pyjamas|kläder|plagg|tvätta|leksak|\blek\b|leka|spel\b|\bbok\b|böcker|pussel|kloss|nalle|gosedjur|mjukdjur|lampa|matta|möbel|möbler|spjälsäng|byrå|hylla|tält|gardin|vagn|klubben|medlem|presentkort|öppettid|provrum|rummet|inred|dop\b|kalas|skattjakt|dinosaur/i;
+/** Texten handlar om att något har hänt eller känns fel, och inte om en sak man vill köpa. Då ska inga varor visas. */
+const orolig = (text) => !BUTIK.test(text) && (ORO.test(ren(text)) || omHalsa(text));
 const HALSA = / feber| febrig| sjuk| ont | smart| host| forkyl| snuv| krak| spy| diarre| los i mag| magsjuk| forstopp| utslag| eksem| klada| vattkopp| allerg| infektion| inflamm| oron| halsflus| medicin| lakemedel| vaccin| kolik| gulsot| ersattning| skada| sar | blod| lakare| vard| bvc| 1177| hoft| brack| tander gor| oroli|(?:^| )temp /;
 /** Frågor om hälsa. Då visas inga varor, och svaret ska ha en källa. */
 const omHalsa = (text) => HALSA.test(ren(text)) || MEDICIN.test(text) || akut(text) !== null;
@@ -22049,11 +22447,7 @@ function tolkaVader(serie, nu) {
 		sno: blota.some(frys)
 	};
 }
-// packages/karna/src/beratta.ts
-/** Ämnen: orden till vänster är sådant folk skriver, orden till höger sådant som står om varorna. */
-const ord = (r) => new RegExp(`(?<![a-zåäö])(?:${r.source})`);
-ord(/[a-zåäö]*vagn|liggdel|sittdel|promenad|hiss|bagage|trappor/), ord(/regn|pöl|blöt|gegg|galon|stövl|skur/), ord(/kall|kyla|vinter|snö|frys|varm|ull\b|[a-zåäö]*mössa|höst/), ord(/sol|sommar|strand|värme|semester/), ord(/sov|sömn|somna|natt|[a-zåäö]*säng|vakn|trött|mörkrädd/), ord(/bad|simm|dusch|tvätta/), ord(/mat\b|maten|äta|matstol|flask|bordet|frukost/), ord(/bygg|kloss|kula|kulbana|klur|torn/), ord(/rita|måla|pyssl|krita/), ord(/första steg|lär sig gå|börjar gå|börjat gå|gåvagn/), ord(/mjuk|mys|kram|gosa|gose|nalle|filt|snutte/), ord(/koja|tält|vrå|läshörn|gömma/), ord(/ordning|förvar|hylla|stök|städa|böcker/), ord(/kalas|fest|bröllop|dop|finkläder|[a-zåäö]*klänning/), ord(/förskol|dagis|inskol/), ord(/lek|present|födelsedag|julklapp|[a-zåäö]*leksak/), ord(/barnrum|inred|möbl|matta|lampa/), ord(/[a-zåäö]*kläder|[a-zåäö]*tröj|[a-zåäö]*byx|plagg|jacka|skor|gympa|sneaker/);
-new Set("och att det som för med till vill ska har hon han hen den vår våra min mitt barn barnet någonting något några under högst max från eller inte utan bara lite mer men kan man ett två tre år kr kronor cm lång bor behöver letar söker efter present hela tiden upp ner när hälsar gärna finns svårt vaknar väntar trappor hiss mars alla allt fint fina bäst bästa älskar".split(" "));
+new Set("och att det som för med till vill ska har hon han hen den vår våra min mitt barn barnet någonting något några under högst max från eller inte utan bara lite mer men kan man ett två tre år kr kronor cm lång bor behöver letar söker efter present hela tiden upp ner när hälsar gärna finns svårt vaknar väntar trappor hiss mars alla allt fint fina bäst bästa älskar storlek ålder hennes hans bättre brukar börja börjar börjat ofta alltid aldrig själv liten litet stor stora dyrt billig billigt kommer snart kanske gillar tycker blir blev".split(" "));
 // packages/data/src/guider.ts
 const K = (namn, url) => ({
 	namn,
@@ -22258,8 +22652,8 @@ const GUIDER = [
 ];
 /** Guiderna som passar en fråga, bäst först. */
 function sokGuider(fraga, guider, antal = 2) {
-	const f = fraga.toLowerCase();
-	return guider.map((g) => [g, g.ord.reduce((n, o) => n + (f.includes(o.toLowerCase()) ? o.length : 0), 0) + (f.includes(g.rubrik.toLowerCase()) ? 50 : 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, antal).map((x) => x[0]);
+	const f = ` ${fraga.toLowerCase().replace(/[^\p{L}\p{N}-]+/gu, " ")} `, borjar = (o) => o.length < 4 ? f.includes(` ${o} `) : f.includes(` ${o}`);
+	return guider.map((g) => [g, g.ord.reduce((n, o) => n + (borjar(o.toLowerCase()) ? o.length : 0), 0) + (f.includes(g.rubrik.toLowerCase()) ? 50 : 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, antal).map((x) => x[0]);
 }
 // packages/data/src/runtom.ts
 const RUNTOM = [
@@ -22552,6 +22946,7 @@ const TEXTER = {
 	tva_steg_kravs: "Logga in i två steg för att fortsätta.",
 	uppgifter_saknas: "Varan kan inte säljas förrän alla uppgifter är ifyllda.",
 	fel_ordning: "Ordern har redan ändrats. Ladda om sidan.",
+	allt_returnerat: "Alla varor i ordern är returnerade. Det finns inget att skicka.",
 	fel_belopp: "Beloppet är högre än det som finns kvar att betala tillbaka.",
 	har_retur: "Ordern har redan en retur. Hantera den i stället.",
 	numret_finns: "Artikelnumret används redan.",
@@ -22574,7 +22969,7 @@ const TEXTER = {
 	kortet_nekades: "Kortet godkändes inte. Byt kort och prova igen. Ditt medlemskap är som förut.",
 	samtycke_kravs: "Du behöver godkänna att fotot skickas till bildtjänsten.",
 	pris_andrat: "Priset har ändrats. Titta igen och prova på nytt.",
-	manniska_syns: "Det ser ut som att en människa syns på fotot. Därför skickades det inte. Ta ett nytt foto utan människor, även på tavlor och skärmar.",
+	manniska_syns: "Det ser ut som att en människa syns på fotot. Därför skickades det inte. Ta ett nytt foto utan människor, även på tavlor och skärmar. Är rummet tomt kan en slät vägg ha lurat kontrollen. Ta med lite mer av golvet eller fönstret, så brukar det gå.",
 	bilden_misslyckades: "Bilden gick inte att skapa. Ingen bild har räknats av. Prova igen om en stund.",
 	bilder_slut: "Bilderna som ingår är använda.",
 	bilder_stangt: "Verkliga bilder är inte öppet just nu. Din möblering går att spara som vanligt.",
@@ -22601,7 +22996,9 @@ const EGNA = [
 	"matt",
 	"mattabell",
 	"vagnmatt",
-	"sakerhet"
+	"sakerhet",
+	"sort",
+	"aldrar"
 ];
 const shopifyPa = () => !!({}.SHOPIFY_BUTIK || {}.SHOPIFY_STOREFRONT_KEY);
 async function fraga(query, variables, ip) {
@@ -22627,7 +23024,7 @@ async function fraga(query, variables, ip) {
 	return data;
 }
 const VARA = `fragment Vara on Product {
-  handle title description productType featuredImage { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) }
+  handle title description productType featuredImage { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) } images(first: 10) { nodes { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) } }
   options { name optionValues { name swatch { color } } }
   variants(first: 250) { nodes { id availableForSale price { amount currencyCode } selectedOptions { name value } image { url(transform: { maxWidth: 1600, preferredContentType: WEBP }) } } }
   metafields(identifiers: [${EGNA.map((key) => `{ namespace: "lillkliv", key: "${key}" }`).join(", ")}]) { key value }
@@ -22719,11 +23116,16 @@ function farger(v) {
 		};
 	});
 }
+/** Andra val än färg och storlek, som ärm eller motiv. Har de fler än ett värde blir de en del av storleken: "98, Lång ärm". Då går varje variant att välja och rätt variant hamnar i kassan. */
+function valnamn(v) {
+	const ovriga = [...new Set(v.variants.nodes.flatMap((x) => x.selectedOptions.map((o) => o.name)))].filter((n) => !FARG(n) && !STORLEK(n) && new Set(v.variants.nodes.map((x) => x.selectedOptions.find((o) => o.name === n)?.value)).size > 1);
+	return (x) => [x.find((o) => STORLEK(o.name)), ...ovriga.map((n) => x.find((o) => o.name === n))].flatMap((o) => o?.value ?? []).join(", ") || null;
+}
 function varianter(v) {
-	const f = farger(v);
+	const f = farger(v), namn = valnamn(v);
 	return v.variants.nodes.map((x) => {
 		if (x.price.currencyCode !== "SEK") throw new Error(`${v.handle} har pris i ${x.price.currencyCode}. Butiken ska sälja i svenska kronor.`);
-		const farg = x.selectedOptions.find((o) => FARG(o.name))?.value, storlek = x.selectedOptions.find((o) => STORLEK(o.name))?.value ?? null;
+		const farg = x.selectedOptions.find((o) => FARG(o.name))?.value, storlek = namn(x.selectedOptions);
 		return {
 			gid: x.id,
 			farg: (f.find((y) => y.namn === farg) ?? f[0]).kod,
@@ -22737,7 +23139,7 @@ function varianter(v) {
 function franShopify(v) {
 	const m = Object.fromEntries(v.metafields.flatMap((x) => x ? [[x.key, x.value]] : [])), alla = varianter(v);
 	if (!alla.length) throw new Error(`${v.handle} saknar varianter`);
-	const fargval = farger(v), storlekar = [...new Set(alla.flatMap((x) => x.storlek ?? []))], luckor = alla.length < fargval.length * Math.max(1, storlekar.length);
+	const bilder = v.images?.nodes.map((b) => b.url) ?? [], fargval = farger(v), storlekar = [...new Set(alla.flatMap((x) => x.storlek ?? []))], luckor = alla.length < fargval.length * Math.max(1, storlekar.length);
 	const kat = m.kategori, mattabell = lasJson(m.mattabell), vagnmatt = lasJson(m.vagnmatt), sakerhet = lasJson(m.sakerhet);
 	return {
 		id: v.handle,
@@ -22758,6 +23160,9 @@ function franShopify(v) {
 		modell: null,
 		bild: v.featuredImage?.url ?? "/bilder/utan-bild.svg",
 		exempel: false,
+		...bilder.length > 1 && { bilder },
+		...m.sort && { sort: m.sort.trim().toLowerCase() },
+		...m.aldrar && { aldrar: m.aldrar.match(/[01235]/g) ?? [] },
 		...m.skotsel && { skotsel: m.skotsel },
 		...m.matt && { matt: m.matt },
 		...Array.isArray(mattabell) && { mattabell },
@@ -22771,12 +23176,44 @@ function franShopify(v) {
 		})) }
 	};
 }
+const text$1 = (v) => typeof v === "string" && !!v.trim();
+/** Det som måste stå på varan enligt EU:s regler om produktsäkerhet. Samma krav som när en vara publiceras i vår egen admin. */
+function sakerhetSaknas({ kategori, sakerhet: s }) {
+	if (!s) return ["säkerhetsuppgifterna"];
+	return [
+		!text$1(s.tillverkare) && "tillverkarens namn",
+		!text$1(s.adress) && "tillverkarens adress",
+		!/^\S+@\S+\.\S+$/.test(s.epost ?? "") && "tillverkarens e-post",
+		s.utanfor_eu && !text$1(s.eu_ansvarig) && "ansvarig i EU",
+		!text$1(s.aldersgrans) && "åldersgräns",
+		!text$1(s.varningar) && "varningar",
+		kategori === "lek" && s.ce !== true && "CE-märkning"
+	].filter((x) => typeof x === "string");
+}
+/** När butiken är öppen säljs bara varor med alla säkerhetsuppgifter. I testläge syns alla. */
+const farSaljas = (p) => {
+	const saknas = {}.SAJT_OPPEN === "ja" ? sakerhetSaknas(p) : [];
+	if (saknas.length) console.error(`Shopify: ${p.id} visas inte i butiken. Det saknas ${saknas.join(", ")} i fältet lillkliv.sakerhet.`);
+	return !saknas.length;
+};
+/** Hela sortimentet. En vara som inte går att använda hoppas över och skrivs i loggen, så att resten av butiken fungerar. */
 async function shopifyvaror() {
 	const ut = [];
+	let trasiga = 0, hela = 0;
 	for (let efter = null;;) {
 		const { products } = await fraga(`query Varor($efter: String) @inContext(country: SE, language: SV) { products(first: 50, after: $efter) { nodes { ...Vara } pageInfo { hasNextPage endCursor } } } ${VARA}`, { efter });
-		ut.push(...products.nodes.filter((v) => v.variants.nodes.length).map(franShopify));
-		if (!products.pageInfo.hasNextPage) return ut;
+		for (const v of products.nodes) try {
+			const p = franShopify(v);
+			hela++;
+			if (farSaljas(p)) ut.push(p);
+		} catch (e) {
+			trasiga++;
+			console.error(`Shopify: hoppar över en vara. ${e instanceof Error ? e.message : e}`);
+		}
+		if (!products.pageInfo.hasNextPage) {
+			if (trasiga && !hela) throw new Error("Ingen vara i Shopify gick att använda. Se loggen ovanför.");
+			return ut;
+		}
 		efter = products.pageInfo.endCursor;
 	}
 }
@@ -22818,6 +23255,15 @@ function tillProdukt(r) {
 		})) }
 	};
 }
+/** En vara som inte går att använda hoppas över och skrivs i loggen. */
+const anvandbara = (rader) => rader.flatMap((r) => {
+	try {
+		return tillProdukt(r);
+	} catch (e) {
+		console.error(`Butiken: hoppar över en vara. ${e instanceof Error ? e.message : e}`);
+		return [];
+	}
+});
 /**
 * Hela det publicerade sortimentet, från Shopify när butiken är inkopplad och annars ur databasen. Utan nycklar till databasen används exempelsortimentet.
 * Går databasen inte att nå kastas ett fel. Då behåller sidan sin senaste version i stället för att visa exempel.
@@ -22835,7 +23281,7 @@ async function hamtaProdukter() {
 	for (let i = 0;; i += 500) {
 		const { data, error } = await db.from("produkter").select(FALT).order("ordning").order("id").range(i, i + 499);
 		if (error) throw new Error(`Sortimentet gick inte att hämta: ${error.message}`);
-		ut.push(...data.filter((r) => r.varianter.length).map(tillProdukt));
+		ut.push(...anvandbara(data));
 		if (data.length < 500) return ut;
 	}
 }
@@ -24025,7 +24471,9 @@ const bitar = (n) => ({
 	bitar_ut: n.ut
 });
 // packages/chatt/src/utanai.ts
-const FYLLNAD = /^(?:vill|ha|har|ni|en|ett|jag|till|den|det|på|och|för|med|som|är|kan|ska|finns|någon|något|bra|tips|vad|vilken|vilket|vilka|hur|när|var|varm|söker|köpa|visa|mig|barn|barnet|dag|regnig)$/;
+const FYLLNAD = /^(?:vill|ha|har|ni|en|ett|jag|till|den|det|på|och|för|med|som|är|kan|ska|finns|någon|något|bra|tips|vad|vilken|vilket|vilka|hur|när|var|varm|söker|letar|behöver|köpa|visa|mig|barn|barnet|dag|regnig|min|mitt|mina|inte|hon|han|hen|vara|här|där|det|sig)$/;
+/** Lek kräver ingen källa. Förslagen går att göra med det som finns hemma. */
+const LEK = "Bygg en koja av filtar och stolar, och ät mellanmål i den. Göm tio saker i ett rum och leta med ficklampa. Eller gör en bana på golvet av kuddar, där ingen får nudda golvet.\n\nSlutar det regna är pölarna bäst precis efteråt.";
 async function svaraUtanAi(l, skicka) {
 	const f = l.fraga, slag = akut(f, l.extraOrd, l.barn?.manader), text = (t) => skicka({
 		typ: "text",
@@ -24088,27 +24536,61 @@ async function svaraUtanAi(l, skicka) {
 			}]
 		});
 	}
-	const cm = Number(f.match(/\b(\d{2,3})\s*(?:cm|centimeter)/i)?.[1]) || (/storlek/i.test(f) ? l.barn?.langd : void 0);
-	if (cm && cm >= 40 && cm <= 160) {
-		text(`Storlek ${sizeFor(cm)} passar vid ${cm} cm. ${rackvidd(cm, String(sizeFor(cm)))}`);
+	const oppna = (till, namn) => skicka({
+		typ: "oppna",
+		lankar: [{
+			till,
+			namn
+		}]
+	}), o = tolka(f, [], l.varor.map((p) => p.namn)), kollad = !omHalsa(f);
+	if (kollad && /\bfrakt|vad kostar det att skicka|hemleverans|leveranstid/i.test(f)) {
+		text(`Frakten räknas ut innan du betalar. Den står under varukorgen och i kassan, och där ser du också hur lång tid det tar.`);
+		return oppna("/villkor", "Köpvillkor");
+	}
+	if (kollad && /\bklubben|medlem|prenumer|abonne/i.test(f)) {
+		text("Klubben är vårt medlemskap. Med det får ni plats för fler barn och rum, besked när nästa storlek närmar sig och fler bilder av ert rum. Allt annat i butiken går att använda utan.");
+		return oppna("/klubben", "Se Klubben");
+	}
+	if (kollad && /tvätta(?! hä|r? hand)|torktumla|strykas?\b/i.test(f)) return text("Tvättråden står under Material och skötsel på varje vara. Finns de inte där gäller lappen i plagget. Ull mår bäst av ullprogram och sval vattentemperatur.");
+	if (kollad && /giftfri|miljö|märkning|certifi|öko|hållbar/i.test(f)) return text("Materialet står på varje vara, och märkningar visar vi bara när vi har papper på dem. Hittar du inte det du undrar över, fråga oss under Kontakt.");
+	const langder = [...new Set([...f.matchAll(/\b(\d{2,3})(?=\s*(?:cm|centimeter|lång)|\s*(?:och|,)\s*\d{2,3}\s*(?:cm|centimeter))/gi)].map((m) => Number(m[1])))].filter((n) => n >= 40 && n <= 160), alla = langder.length ? langder : /storlek/i.test(f) && l.barn ? [l.barn.langd] : [];
+	if (alla.length) {
+		text(alla.slice(0, 3).map((cm) => `Storlek ${sizeFor(cm)} passar vid ${cm} cm. ${rackvidd(cm, String(sizeFor(cm)))}`).join("\n\n"));
 		return skicka({
 			typ: "oppna",
-			lankar: [lankTill("provrum", cm)]
+			lankar: [lankTill("provrum", alla[0])]
 		});
 	}
-	if (guide()) return;
-	if (omHalsa(f)) {
-		text("Det har jag inget granskat underlag om. Fråga BVC, eller ring 1177 som svarar dygnet runt.");
+	if (kollad && /storlek/i.test(f)) {
+		text("Klädstorleken är barnets längd i centimeter. Mät från hjässan till hälen, så säger jag vilken storlek som passar nu och ungefär när nästa behövs. Skriv till exempel 92 cm.");
+		return skicka({
+			typ: "oppna",
+			lankar: [lankTill("provrum", null)]
+		});
+	}
+	if (kollad && /tips på lek|leka|pyssl|regnig dag|tråkigt|hitta på/i.test(f)) return text(LEK);
+	if (o.saknas && kollad) {
+		text(`Vi säljer inga ${o.saknas} än.`);
+		if (!guide()) oppna("/behovs", "Vad behövs nu?");
 		return;
 	}
-	const ord = f.toLowerCase().split(/[^\p{L}]+/u).filter((o) => o.length > 3 && !FYLLNAD.test(o)), varor = l.varor.map((p) => [p, ord.filter((o) => matchar(p, o) || matchar(p, o.replace(/(?:or|ar|er|na|en|et|a|n)$/, ""))).length]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).slice(0, 3);
-	if (varor.length) {
+	const koper = kollad && !orolig(f) && /\b(?:köpa?|visa|har ni|finns det|säljer ni|söker|letar|behöver en?|present)\b/i.test(f), varor = () => {
+		const ord = f.toLowerCase().match(/\p{L}{3,}/gu)?.filter((x) => !FYLLNAD.test(x)) ?? [], hittade = l.varor.filter((p) => !uteslut(p, o.utan)).map((p) => [p, ord.filter((x) => matchar(p, x)).length]).filter((x) => x[1]).sort((x, y) => y[1] - x[1]).slice(0, 3).map((x) => x[0].id);
+		if (!hittade.length) return false;
 		text("Det här finns i butiken.");
-		return skicka({
+		skicka({
 			typ: "varor",
-			ids: varor.map((x) => x[0].id)
+			ids: hittade
 		});
+		return true;
+	};
+	if (koper && varor()) return;
+	if (guide()) return;
+	if (!kollad || orolig(f)) {
+		text("Det har jag inget granskat underlag om. Fråga BVC, eller ring 1177 som svarar dygnet runt. Ring 112 om det är bråttom.");
+		return;
 	}
+	if (varor()) return;
 	text("Det har jag inget svar på i guiderna. Prova att fråga om sömn, mat, feber, kläder eller storlekar.");
 }
 ({}).SAJT_URL;
