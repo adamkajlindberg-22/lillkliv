@@ -2752,6 +2752,50 @@ create or replace function privat.nasta_dag(langd int, matt date) returns date l
   ) * 365.25 / 12 + 0.5)::int end;
 $$;
 
+-- Två saker som granskningen före lanseringen hittade.
+
+-- 1. En vuxen som går med i en annan familj tar med sig allt, även önskelistan. Förut försvann den.
+create or replace function public.ga_med(kod text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare i public.inbjudningar; jag uuid := (select auth.uid()); min uuid := privat.min_familj(); mitt public.medlemskap; lista uuid; deras uuid;
+begin
+  if jag is null then raise exception 'inte_inloggad'; end if;
+  delete from public.inbjudningar x where x.kod_hash = sha256(convert_to(kod, 'UTF8')) and x.upphor > now() returning * into i;
+  if i.id is null then raise exception 'inbjudan_galler_inte'; end if;
+  if exists (select 1 from public.familjemedlemmar m where m.familj_id = i.familj_id and m.anvandare = jag and (m.roll <> 'slakt' or i.roll = 'slakt')) then raise exception 'redan_med'; end if;
+  if i.roll = 'vuxen' and min is not null then
+    if (select count(*) from public.familjemedlemmar m where m.familj_id = min) > 1 then raise exception 'fler_i_familjen'; end if;
+    if exists (select 1 from public.barn a join public.barn b on lower(a.smeknamn) = lower(b.smeknamn) where a.familj_id = min and b.familj_id = i.familj_id) then raise exception 'samma_barn'; end if;
+    if (select count(*) from public.barn where familj_id in (min, i.familj_id)) > 12 or (select count(*) from public.rum where familj_id in (min, i.familj_id)) > 20 then raise exception 'taket_natt'; end if;
+    select * into mitt from public.medlemskap m where m.familj_id = min;
+    if privat.galler(mitt) then
+      if not exists (select 1 from public.medlemskap m where m.familj_id = i.familj_id and privat.galler(m)) then
+        delete from public.medlemskap where familj_id = i.familj_id; update public.medlemskap set familj_id = i.familj_id where familj_id = min;
+      elsif not mitt.sags_upp then raise exception 'bada_medlemmar'; end if;
+    end if;
+    update public.klubbkop set familj_id = i.familj_id where familj_id = min; update public.ai_bilder set familj_id = i.familj_id where familj_id = min;
+    update public.barn set familj_id = i.familj_id where familj_id = min;
+    update public.rum set familj_id = i.familj_id where familj_id = min;
+    -- Önskelistan följer med. Har båda en läggs önskningarna i den nya familjens lista.
+    select o.id into lista from public.onskelistor o where o.familj_id = min for update; select o.id into deras from public.onskelistor o where o.familj_id = i.familj_id for update;
+    if deras is null then update public.onskelistor set familj_id = i.familj_id where id = lista;
+    elsif lista is not null then update public.onskerader set lista_id = deras where lista_id = lista; update public.ordrar set onskelista_id = deras where onskelista_id = lista; end if;
+    delete from public.familjer where id = min;
+  end if;
+  insert into public.familjemedlemmar as m (familj_id, anvandare, roll, namn) values (i.familj_id, jag, i.roll, i.namn)
+    on conflict (familj_id, anvandare) do update set roll = excluded.roll;
+end $$;
+
+-- 2. När butiken har öppnat avslutas allt som köptes med låtsasbetalning innan dess. Annars skulle ett låtsasmedlemskap ge riktiga AI-svar och bilder gratis.
+-- Körs av nattens jobb när SAJT_OPPEN är ja. Går att köra hur ofta som helst.
+create function public.avsluta_prov() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.medlemskap set status = 'slut' where prov and status <> 'slut';
+  update public.klubbkop set kvar = 0 where prov and kvar > 0;
+end $$;
+revoke execute on function public.avsluta_prov() from public, anon, authenticated;
+grant execute on function public.avsluta_prov() to service_role;
+
 -- Skapas av "npm run seed". Ändra i packages/data/src/exempel.ts och guider.ts i stället.
 -- Exempelvaror, som inte går att köpa och inte har lagersaldon. Och utkast till guider, som inte syns förrän någon har granskat dem.
 
