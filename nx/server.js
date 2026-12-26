@@ -21935,7 +21935,7 @@ const AMNEN = [
 	{
 		id: "somn",
 		namn: "sömn",
-		skriver: ord(/sov|sömn|somna|natt|nätter|[a-zåäö]*säng|vakn|trött|mörkrädd/),
+		skriver: ord(/sov|sömn|somna|natt|nätter|[a-zåäö]*säng|vakn|trött|mörkrä|rädd för mörk/),
 		varan: /säng|nattlampa|sovpåse|madrass/
 	},
 	{
@@ -21947,32 +21947,35 @@ const AMNEN = [
 	{
 		id: "mat",
 		namn: "mat",
-		skriver: ord(/mat\b|maten|äta|matstol|flask|bordet|frukost/),
+		skriver: ord(/mat\b|maten|äta|matstol|barnstol|hög stol|högstol|flask|bordet|frukost/),
 		varan: /matstol|flaska|haklapp|tallrik/
 	},
 	{
 		id: "bygga",
 		namn: "bygga och klura",
 		skriver: ord(/bygg|kloss|kula|kulbana|klur|torn/),
-		varan: /kloss|kulbana|stap[le]|bågar/
+		varan: /kloss|kulbana|stap[le]|bågar/,
+		skal: "För den som gillar att bygga"
 	},
 	{
 		id: "rita",
 		namn: "rita och pyssla",
-		skriver: ord(/rita|måla|pyssl|krita/),
-		varan: /barnbord|kritor|pyssel/
+		skriver: ord(/rita|ritbord|måla|pyssl|krita/),
+		varan: /barnbord|kritor|pyssel/,
+		skal: "För den som gillar att rita"
 	},
 	{
 		id: "steg",
 		namn: "de första stegen",
-		skriver: ord(/första steg|lär sig gå|börjar gå|börjat gå|gåvagn/),
+		skriver: ord(/första steg|lära? sig gå|börjar gå|börjat gå|gåvagn/),
 		varan: /första stegen|drag/
 	},
 	{
 		id: "krama",
 		namn: "att krama",
 		skriver: ord(/kram|gosa|gose|nalle|snutte/),
-		varan: /nalle|gosedjur|mjukdjur|famn/
+		varan: /nalle|gosedjur|mjukdjur|famn/,
+		skal: "Lagom att krama"
 	},
 	{
 		id: "mysa",
@@ -21983,7 +21986,7 @@ const AMNEN = [
 	{
 		id: "koja",
 		namn: "en egen vrå",
-		skriver: ord(/koja|tält|vrå|läshörn|gömma/),
+		skriver: ord(/koj(?:a|or)|tält|vrå|läshörn|gömma/),
 		varan: /tält|koja/
 	},
 	{
@@ -21995,7 +21998,7 @@ const AMNEN = [
 	{
 		id: "fest",
 		namn: "kalas och fest",
-		skriver: ord(/kalas|fest|bröllop|dop|finkläder|[a-zåäö]*klänning/),
+		skriver: ord(/kalas|fest|bröllop|dop(?:et|fest|klän|dräkt)?(?![a-zåäö])|finkläder|[a-zåäö]*klänning/),
 		varan: /klänning|kjol|skjorta/
 	},
 	{
@@ -22003,6 +22006,13 @@ const AMNEN = [
 		namn: "förskolan",
 		skriver: ord(/förskol|dagis|inskol/),
 		varan: /regn(?!båg)[a-zåäö]{2}|stövl|kardborre|extra tyg|mjukbyxa/
+	},
+	{
+		id: "sjalv",
+		namn: "klä på sig själv",
+		skriver: ord(/klär? (?:på|av) sig|klä sig|påklädning|kardborre|(?:klara|göra|kunna|vill)(?: allt)? själv/),
+		varan: /kardborre|kliva i själv|små fingrar klarar/,
+		skal: "Lätt att ta på själv"
 	},
 	{
 		id: "lek",
@@ -22013,7 +22023,7 @@ const AMNEN = [
 	{
 		id: "present",
 		namn: "present",
-		skriver: ord(/[a-zåäö]*present|födelsedag|julklapp|gåva/),
+		skriver: ord(/[a-zåäö]*present|[a-zåäö]*födelsedag|julklapp|[a-zåäö]*gåva/),
 		varan: /^(?!.*(?:spjälsäng|barnvagn|nappflaska|matstol))/
 	},
 	{
@@ -22081,6 +22091,7 @@ const MATERIAL = {
 /** Det föräldrar ofta frågar efter som butiken inte har. Försvinner av sig självt när en vara med ordet i namnet finns. */
 const SAKNAS = [
 	[/pyjamas/, "pyjamasar"],
+	[/vinterjack|dunjack|täckjack/, "vinterjackor"],
 	[/overall/, "overaller"],
 	[/vinterskor|kängor|vinterkäng/, "vinterskor"],
 	[/halsduk/, "halsdukar"],
@@ -22091,6 +22102,12 @@ const SAKNAS = [
 	[/bärsele|bärsjal/, "bärselar"],
 	[/bröstpump/, "bröstpumpar"],
 	[/amningskudde/, "amningskuddar"],
+	[/kudd(?:e|ar)/, "kuddar"],
+	[/syskonvagn|tvillingvagn/, "syskonvagnar"],
+	[/sittvagn|resevagn|sulky/, "sittvagnar"],
+	[/(?<![a-zåäö])dock(?:a|an|or|skåp)(?![a-zåäö])/, "dockor"],
+	[/leksaksbil|brandbil|^ (?:en )?bil(?:ar)? $/, "leksaksbilar"],
+	[/sandlåd|sandleksak|hink och spade/, "sandleksaker"],
 	[/välling|ersättning|barnmat/, "barnmat"],
 	[/babyvakt|babymonitor|babylarm/, "babyvakter"],
 	[/cykelhjälm/, "cykelhjälmar"],
@@ -22108,7 +22125,7 @@ const SAKNAS = [
 	[/vant(?:ar|e)/, "vantar"],
 	[/baddräkt|badbyx/, "badkläder"]
 ];
-const TAL$1 = {
+const TAL$2 = {
 	en: 1,
 	ett: 1,
 	två: 2,
@@ -22131,7 +22148,7 @@ const TAL$1 = {
 	nitton: 19,
 	tjugo: 20
 };
-const TALORD = Object.keys(TAL$1).sort((a, b) => b.length - a.length).join("|");
+const TALORD = Object.keys(TAL$2).sort((a, b) => b.length - a.length).join("|");
 const PENGAR = [
 	[/ettusen|(?<![a-zåäö])tusen(?:lappen)?/, 1e3],
 	[/tvåtusen/, 2e3],
@@ -22152,13 +22169,13 @@ function nastan(a, b) {
 	return Math.max(a.length, b.length) - i - j <= 1 || a.length === b.length && a.length - i - j === 2 && a[i] === b[i + 1] && a[i + 1] === b[i];
 }
 /** Väntar man barn hjälper en plan mer än en vara. */
-const VANTAR = /gravid|(?<![a-zåäö])väntar (?:\S+ ){0,4}(?:barn|bebis|bäbis|tvillingar|smått|syskon|knodd)|(?:barnet|bebisen|bebis) (?:kommer|är beräknad|föds)|innan (?:barnet|bebisen) kommer|beräknad (?:till|i|den)|(?<![a-zåäö])bf(?![a-zåäö])|första barnet|till en nyfödd|få barn/;
+const VANTAR = /gravid|(?<![a-zåäö])(?:till|på|inför) bb(?![a-zåäö])|(?<![a-zåäö])väntar (?:\S+ ){0,4}(?:barn|bebis|bäbis|tvillingar|smått|syskon|knodd)|(?:barnet|bebisen|bebis) (?:kommer|är beräknad|föds)|innan (?:barnet|bebisen) kommer|beräknad (?:till|i|den)|(?<![a-zåäö])bf(?![a-zåäö])|första barnet|till en nyfödd|få barn/;
 const SOMN = /(?:svårt att|vill inte|kan inte|vägrar|inte) (?:\S+ ){0,2}(?:somna|sova)|vaknar (?:\S+ ){0,4}(?:natt|tid|hela|flera|ofta|varje|ggr|gånger)|sover (?:\S+ )?(?:dåligt|inte|oroligt)|nattning|sömnproblem/;
-const FRAGAN = /leverans|leveranstid|frakt|retur|ångra|öppet köp|öppettid|betala|betalning|klarna|swish|min order|mitt paket/;
+const FRAGAN = /leverans|leveranstid|frakt|retur|ångra|öppet köp|öppettid|betala|betalning|klarna|swish|min order|mitt paket|öppnar ni|(?:har|är) (?:ni |butiken )?öppet|(?<![a-zåäö])ringa? (?:mig|er|upp)|kundtjänst|kontakta|telefonnummer|(?<![a-zåäö])rea(?![a-zåäö])|rabatt/;
 const valet = (ar) => ar > 8.99 ? null : ar < 1 ? "0" : ar < 2 ? "1" : ar < 3 ? "2" : ar < 5 ? "3" : "5";
 /** Alla åldrar i texten, i år. Förstår år, månader, veckor, åringar, halvor och "2 och 5 år". */
 function aldrarna(t) {
-	const n = (x) => TAL$1[x] ?? Number(x.replace(",", ".")), tal = `(\\d+(?:[.,]\\d+)?|${TALORD})`, ut = [];
+	const n = (x) => TAL$2[x] ?? Number(x.replace(",", ".")), tal = `(\\d+(?:[.,]\\d+)?|${TALORD})`, ut = [];
 	let rest = t;
 	const ta = (r, f) => {
 		rest = rest.replace(r, (...a) => {
@@ -22174,7 +22191,8 @@ function aldrarna(t) {
 	ta(new RegExp(`${tal}[ -]?(?:veckor|vecka|veckors|v)(?![a-zåäö])`, "g"), (m) => [n(m[1]) / 52]);
 	ta(new RegExp(`(?<![a-zåäö\\d])${tal}[ -]?(?:åring|årig|års|år)[a-zåäö]*`, "g"), (m) => [n(m[1])]);
 	ta(new RegExp(`(?:är|fyller|blir|snart) (?:snart |nu )?(${TALORD}|\\d)(?= |$)(?! (?:trapp|barn|st|cm|kr|grad|meter|rum))`, "g"), (m) => [n(m[1])]);
-	ta(/nyfödd|bebis|gravid|väntar barn|väntar vi|(?<![a-zåäö])bb(?![a-zåäö])|spädbarn|baby(?!vakt|skydd|mon|larm)/g, () => [0]);
+	ta(/nyfödd|bebis|gravid|väntar barn|väntar vi|(?<![a-zåäö])bb(?![a-zåäö])|spädbarn|baby(?!vakt|skydd|mon|larm)|dop(?:present|gåva|et)|babyshower/g, () => [0]);
+	ta(/första födelsedag/g, () => [1]);
 	return ut.sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 }
 function tolka(text, farger = [], namnen = []) {
@@ -22202,18 +22220,21 @@ function tolka(text, farger = [], namnen = []) {
 		}
 		return nagot ? kvar : hel;
 	});
+	const hud = /eksem|känslig(?:t|a)? (?:hud|skinn)|torr hud|kliar|klåda|kliigt|stickigt/.test(t);
+	if (hud && !utan.material.includes("ull") && !/(?<!bom)ull(?![a-zåäö])/.test(t)) utan.material.push("ull");
 	const lage = VANTAR.test(t) ? "vantar" : FRAGAN.test(t) ? "fragan" : SOMN.test(t) ? "somn" : /förskol|dagis|inskol/.test(t) && /börja|inskol|start|packa|behöv/.test(t) ? "forskola" : null;
 	const aren = aldrarna(t);
 	if (lage === "vantar" && !aren.length) aren.push(0);
 	const alla = [...new Set(aren.flatMap((a) => valet(a) ?? []))], alder = alla[0] ?? null;
-	const pris = t.match(/(?:under|högst|max|max\.|billigare än|upp till|som mest|budget(?: på)?|för) ?(?:ca |cirka )?(\d{2,6})(?![\d.,]*\d| ?(?:cm|år|mån|kg|vec))/) ?? t.match(/(\d{2,6}) ?(?:kr|kronor|spänn|:-|lapp)/), ord = pris ? null : t.match(/(?:under|högst|max|billigare än|upp till|som mest|för) (?:en |ett )?([a-zåäö]*(?:tusen|hundra)[a-zåäö]*)/), iOrd = ord && PENGAR.find(([r]) => r.test(ord[1]))?.[1];
-	const l = t.match(/(\d{2,3}) ?(?:cm|centimeter)/) ?? t.match(new RegExp(` (?:stl|strl|str|storlek|size|[a-zåäö]*(?:tröj|byx|jack|klänning|overall|pyjamas|body|kläder|ställ)[a-zåäö]*)(?: (?:i|stl|strl|str|storlek))? (\\d{2,3})(?:\\/\\d{2,3})?(?! ?(?:kr|kronor|spänn))`)), langd = l && +l[1] >= 44 && +l[1] <= 140 ? +l[1] : null;
+	const pris = t.match(/(?:under|högst|max|max\.|billigare än|upp till|som mest|budget(?: på)?|för) ?(?:ca |cirka )?(\d{2,6})(?![\d.,]*\d| ?(?:cm|år|mån|kg|vec))/) ?? t.match(/(\d{2,6}) ?(?:kr|kronor|spänn|:-|lapp)/) ?? t.match(/(?:present|gåva|klapp|budget)[a-zåäö]* (?:på |för |runt |ca |cirka |max )*(\d{2,5})(?!\d| ?(?:cm|år|mån|vec))/), ord = pris ? null : t.match(/(?:under|högst|max|billigare än|upp till|som mest|för) (?:en |ett )?([a-zåäö]*(?:tusen|hundra)[a-zåäö]*)/), iOrd = ord && PENGAR.find(([r]) => r.test(ord[1]))?.[1];
+	const l = t.match(/(\d{2,3}) ?(?:cm|centimeter|lång(?! tid))/) ?? t.match(/ är (\d{2,3})(?= )(?! ?(?:år|mån|veck|kr))/) ?? t.match(new RegExp(` (?:stl|strl|str|storlek|size|[a-zåäö]*(?:tröj|byx|jack|klänning|overall|pyjamas|body|kläder|ställ)[a-zåäö]*)(?: (?:i|stl|strl|str|storlek))? (\\d{2,3})(?:\\/\\d{2,3})?(?! ?(?:kr|kronor|spänn))`)), langd = l && +l[1] >= 44 && +l[1] <= 140 ? +l[1] : null;
 	const amnen = AMNEN.filter((x) => x.skriver.test(t) && !utan.amnen.includes(x.id)).map((x) => x.id), saknas = SAKNAS.find(([r]) => r.test(t) && !namnen.some((n) => r.test(n.toLowerCase())))?.[1] ?? null;
-	const smalt = amnen.some((a) => [
+	const smalt = (amnen.some((a) => [
 		"troja",
 		"byxa",
 		"skor"
-	].includes(a)) ? amnen.filter((a) => a !== "klader") : amnen;
+	].includes(a)) ? amnen.filter((a) => a !== "klader") : amnen).filter((a) => a !== "lek" || !amnen.includes("ordning"));
+	const mat = t.match(/ (?:i|av) (?:massivt? |ekologisk |äkta |ren )?(trä|bomull|ull|björk|silikon|gummi|läder)(?= )/)?.[1] ?? (/ trä(?:leksak|kloss|tåg|häst)/.test(t) ? "trä" : null);
 	const fargen = farger.find((f) => t.includes(` ${f.toLowerCase()} `)) ?? t.split(" ").flatMap((o) => {
 		const f = fargordet(o);
 		return f ? farger.filter((x) => FARGORD[f].test(x)) : [];
@@ -22225,20 +22246,25 @@ function tolka(text, farger = [], namnen = []) {
 		langd,
 		amnen: smalt,
 		farg: fargen,
-		vagnfraga: /hiss|trapp|bagage|bilen|dörr/.test(t) && !/tröj|byx|kläd/.test(t),
+		vagnfraga: (/hiss|trapp|bagage|bilen|dörr/.test(t) || /vagn/.test(t) && /lätt|smidig|får (?:den )?plats|(?<![a-zåäö])bil(?![a-zåäö])|volvo|kombi|resa|resor|flyg|buss|(?<![a-zåäö])tåg|fäll/.test(t)) && !/tröj|byx|kläd/.test(t),
 		utan,
 		saknas,
 		ar: aren[0] ?? null,
-		lage
+		lage,
+		material: mat === "björk" ? "trä" : mat,
+		hud,
+		aldre: aren.length > 0 && aren.every((a) => a > 8.99)
 	};
 }
+/** Är varan gjord av materialet? Står det inget om material läses texten. */
+const gjordAv = (p, m) => MATERIAL[m].test(p.material.toLowerCase() || `${p.namn} ${p.text}`.toLowerCase());
 /** Stämmer varan med det man inte vill ha? Då ska den bort. En vara med flera färger får vara kvar om någon annan färg finns. */
 function uteslut(p, u) {
 	const varan = `${p.namn} ${p.text}`.toLowerCase(), material = p.material.toLowerCase() || varan;
 	return u.material.some((m) => MATERIAL[m].test(material)) || u.farger.some((f) => p.farger.every((x) => FARGORD[f].test(x.namn))) || u.amnen.some((id) => id === "lek" ? p.kategori === "lek" : id === "klader" ? p.kategori === "klader" : AMNEN.find((a) => a.id === id).varan.test(p.namn.toLowerCase()));
 }
 // packages/karna/src/sok.ts
-const FYLL = new Set("till för med och eller i på av en ett den det de som vill ha har ni vi jag min mitt våra några något nya bra barn barnet barnen".split(" "));
+const FYLL = new Set("till för med och eller i på av en ett den det de som vill ha har ni vi jag min mitt våra några något nya bra barn barnet barnen storlek strl stl cm".split(" "));
 /** Böjningen tas bort: mössor blir möss, byxor blir byx, barnvagnar blir barnvagn. */
 const stam = (o) => {
 	const s = o.replace(/(?:orna|arna|erna|or|ar|er|en|et|na|a|n)$/, "");
@@ -22312,7 +22338,7 @@ const FIGURLANGD = {
 /** Gemener utan prickar och skiljetecken, så att "Blå läppar!" och "bla lappar" blir samma sak. */
 const ren = (t) => ` ${talsprak(t.toLowerCase().normalize("NFC").replace(/(^|[^\p{L}])å(?=[^\p{L}]|$)/gu, "$1och").normalize("NFKD").replace(/\p{M}/gu, "").replace(/(.)\1{2,}/g, "$1").replace(/[^\p{L}\p{N}]+/gu, " ").trim())} `;
 /** Så skriver man när man har bråttom: e i stället för är, ite, huvet och fåt. */
-const TAL = {
+const TAL$1 = {
 	e: "ar",
 	ite: "inte",
 	itte: "inte",
@@ -22358,7 +22384,7 @@ const slarv = (o, k) => {
 	if (kort.length !== lang.length) return [...lang].some((_, i) => lang.slice(0, i) + lang.slice(i + 1) === kort);
 	return [...o].some((_, i) => i > 0 && o[i] !== o[i - 1] && o.slice(0, i - 1) + o[i] + o[i - 1] + o.slice(i + 1) === k);
 };
-const talsprak = (t) => t.split(" ").map((o) => TAL[o] ?? (o.length < 5 || VIKTIGA.includes(o) || INTE_FEL.test(o) ? o : VIKTIGA.find((k) => slarv(o, k)) ?? o)).join(" ");
+const talsprak = (t) => t.split(" ").map((o) => TAL$1[o] ?? (o.length < 5 || VIKTIGA.includes(o) || INTE_FEL.test(o) ? o : VIKTIGA.find((k) => slarv(o, k)) ?? o)).join(" ");
 const ORD = (n) => `(?: \\S+){0,${n}}`;
 const nagot = (...delar) => new RegExp(delar.join("|"));
 const LIV = nagot(` andas${ORD(3)} (?:(?:inte|inge|ej|inget|ingenting|knappt|rosslande|valdigt) |\\S*(?:konstig|tungt|daligt|svagt|fort |snabbt|ytligt|anstrangt))`, ` (?:inte|knappt|slutat|slutade|slutar|svart|jobbigt|kampar|sluta)${ORD(3)} andas`, " andnod", " andning\\S*(?:svar|problem|besvar)", " (?:inte|knappt|svart)(?: \\S+){0,3} (?:oppna ogonen|halla ogonen|halla huvudet|halla sig vaken)", " nasvingar", " andningsuppehall", " andningsstopp", ` andningen${ORD(3)} (?:stann|konstig|tung|stopp|upphor)`, ` (?:uppehall|stopp|pauser|problem)${ORD(3)} andning`, ` andas${ORD(3)} paus`, " (?:piper|vaser|rosslar|drar in)(?: \\S+){0,5} andas", " svart med andningen", " kippar", ` (?:far|fick|fa|har)${ORD(2)} (?:inte|inge|ingen|knappt)${ORD(2)} luft`, ` (?:inte|knappt|svart|daligt)${ORD(3)} (?:fa|far|drar|dra)${ORD(1)} luft `, " varje andetag", " tappar luften", ` blaa?(?:aktig\\S*)?${ORD(2)} (?:lapp|mun|ansikt|tunga)`, ` (?:lappar|lapparna|munnen|ansiktet|tungan)${ORD(3)} (?:blaa?|graa?|blaaktig\\S*) `, " (?:ar|blev|blir|blivit|ser) (?:helt |alldeles |jatte|valdigt )?(?:gra|graa|blek|vit) (?:och (?:slapp|slo|kall|trott)|i ansiktet)", " (?:barn\\S*|beb\\S*|han|hon|hen|son|dotter)(?: ar| blev| blir| har blivit) (?:helt |alldeles |jatte)?(?:blaa?|blatt|graa?|gratt) (?!och |ogon|ogd|i blicken)", ` (?:helt |alldeles |krit|lik|ask)(?:vit|bla|gra|blek)\\S* (?!(?:och \\S+ |liten |stor |enkel |fin |mjuk )?\\S*(?:klanning|klader|strump|troj|byx|moss|jack|overall|sko|body|skjort|kjol|filt|sang|vagn|matt|lamp|mobl|hyll|tapet|vagg|rum|pyjamas|hatt|vant|tyg|garn|badd|lakan|stol|bord|dop))`, " farglos", " (?:iskall|lila) (?:och|om|i) ", " (?:vasande|rosslig|rosslande|pipande|snabb|tung|ytlig|gurglande) andning", " drar in (?:magen|revben|halsgrop)", " gurglar", " kiknar", " pseudokrupp", " skallhost", ` (?:ont|tryck)${ORD(1)} (?:i|over) brostet`, " slocknade", ` later${ORD(2)} (?:konstig|hemsk|javlig)\\S*${ORD(4)} andas`, ` inte kissat${ORD(3)} (?:hela|dygn|\\d+ timm|sen |sedan )`, " medvets?t?slo", " vid medvetande", " slutat? svara", " vagrar vakna", " (?:domnat|domnar) bort", " kan inte (?:prata|svalja|sta |rora sig)", " forlam", " (?:forvirrad|yrar|pratar konstigt)(?: \\S+){0,6} feber", " feber(?: \\S+){0,6} (?:forvirrad|yrar|konstig)", " avsvimm", " svimm", ` vaknar? (?:inte|ej)`, " (?:vill|kan|gar|ska) (?:inte|ej) vakna ", " medvetandet", " inte sig sjalv", " svarkontaktad", ` (?:inte|svar|svart|omojlig)${ORD(3)} (?:vacka|vackas) `, ` (?:inte|ingen|svart|omojlig)${ORD(4)} kontakt (?:$|med (?:$|hon|hen|ho|barn|beb|min|mitt|dotter|son))`, ` (?:ligger|barn\\S*|beb\\S*|han|hon|son|dotter)${ORD(8)} svarar inte `, " svarar inte pa tilltal", " helt borta ", " tuppat av", " foll ihop", " kollaps", " far inte liv i", " reagerar (?:inte|ej|knappt)", " okontaktbar", " (?:inte|knappt) kontaktbar", " livlos", " (?:jatte|helt |alldeles |valdigt )?slo (?!i |sig |kniv|sax|farg)", " (?:feber)?kramp", " skakningar", " anfall", ` (?:skaka|ryck|spritt)\\S*${ORD(3)} (?:kropp|arm|ben|hela)`, " stel(?: \\S+){0,3} (?:ryck|skak)", " (?:barn\\S*|beb\\S*|son|dotter)(?: \\S+){0,6} och skakar $", " lealos", " (?:fradga|skum)(?: \\S+){0,3} mun", " kallsvett", " (?:hjarta|puls)\\S*(?: \\S+){0,3} (?:slar|snabb|jattefort|fort)", " insjunken", " insjunket", " ogonen rullar", " rullar med ogonen", " stirrar tomt", " (?:satt|satte|satter|sitter|sitta|fastnat|fastnade|fastnar)(?: (?!troja|troj|klanning)\\S+){0,3} i halsen", " i halsen(?: \\S+){0,5} (?:vas|pip|ross|host|andas)", ` over (?:huvudet|ansiktet)${ORD(6)} (?:still|bla|lila|andas|slapp)`, " huvudet (?:mellan|fast i)", " pase over huvudet", " (?:luftror|luftstrup)\\S*", " tar sig (?:om|for|mot) halsen", " kvavs", " kvaver", " kvavas ", " drunkn", ` under vattn?et`, " under vatten ", " strypt", " stryps", ` hang(?:de|er|t)${ORD(3)} \\S*(?:snor|band|rep|gardin|sladd)`, ` klam\\S*${ORD(2)} hals`, ` (?:\\S*snor|\\S*sladd|band|rep|lina)\\S*${ORD(4)} runt${ORD(1)} hals`, ` (?:\\S*snor|sladd|rep|lina)\\S*${ORD(4)} hals`, ` (?:lag|legat|hittade|hittat|foll|ramlade|trillade)${ORD(6)} (?:pool|badkar|sjon|damm|vattnet|bassang)`, ` (?:bloder|blodde|bloda)${ORD(3)} (?:kraftigt|mycket|massor|jattemycket|inte|ymnigt)`, ` (?:slutar inte|vill inte sluta) bloda`, ` (?:blod|bloder|blott|blodde)${ORD(9)} (?:slutar inte|inte sluta|slutar ej)`, " (?:hostar?|kraks|krakts|krakas|spyr|bajsar|kissar)(?: \\S+){0,2} blod", ` (?:nal|glas|spik|kniv|pinne)\\S*${ORD(2)} oga`, " rinner(?: \\S+){0,3} blod", " (?:mycket|massor av|massa) blod ", " (?:krak|spy)\\S*(?: \\S+){0,2} (?:gront|galla|svart) ", " blodet (?:forsar|sprutar|rinner|pumpar)", " (?:forsar|sprutar|pumpar)(?: \\S+){0,2} blod", ` \\S*huvudet${ORD(10)} \\S*(?:krak|spy|slo |svimm|somnig|dasig|trott|borta|konstig|dubbelt|yr |vingl|forvirr|minns|kanner inte|blod)`, ` (?:krak|kraks|krakts|spyr|dasig)${ORD(8)} huvudet`, ` (?:foll|fallit|ramla|ramlat|ramlade|trillat|trillade)${ORD(6)} \\S*(?:balkong|fonst|vaning|hustak|hog hojd)`, " skall(?:at|ade|ning)", ` (?:kokande|kokhet\\S*|hett|skallhet\\S*)${ORD(3)} (?:over|pa) `, " (?:drack|druckit) (?:kok|hett|skall)", ` brant${ORD(8)} (?:ansikte|stor|blas|hela)`, " elstot", ` (?:fatt|fick) (?:strom|en stot)`, ` eluttag${ORD(4)} (?:finger|strom|stot)`, " pakor", " huggorm", " ormbett", ` (?:valte|valt|foll|ramlade)${ORD(2)} over (?:henne|honom|barnet|bebisen)`, ` (?:drog|valte|spillde)${ORD(4)} (?:kastrull|kaffe|tevatten|gryta|vattenkokare)`, ` i (?:bilen|varmen|solen)${ORD(6)} (?:svarar|slo|vaknar|slapp|knappt|krak)`, " bruten nacke", ` (?:skurit|skar|klamt|klamde|slitit|bitit) av `, ` (?:finger|fingret|tan |handen|armen|benet)${ORD(6)} (?:ar av|loss|sitter lost)`, " djupt sar", ` blodning\\S*${ORD(3)} (?:slutar|stannar|upphor|avtar) inte`, ` (?:skurit|skar)${ORD(2)} (?:djupt|illa|rejalt)`, ` (?:stopp|pilla|peta|gaffel|finger|kniv|sked|sax)\\S*${ORD(6)} (?:vagg|el)?uttag`, ` (?:foll|fallit|ramla\\S*|trilla\\S*)${ORD(8)} (?:grater inte|gratit inte|krak|spy|slo |tyst|trott|somn|konstig|slapp|vaknar)`, " under bilen ", ` (?:glomde|glomt|lamnade|lamnat|inlast|last in|kvar)${ORD(3)} (?:barn\\S*|beb\\S*|henne|honom|hen|son\\S*|dotter\\S*)${ORD(3)} bil(?:en)? `, ` (?:barn|beb)\\S*${ORD(2)} i (?:varm|het|varma|heta|last|solvarm) bil`, ` topp\\S* av | fingertopp\\S* (?:av|loss)`, ` (?:tung|hals|ansikt|lapp|mun|ogon)\\S*${ORD(4)} uppsvull`, " svull\\S* upp ", ` (?:jordnot|not|notter|agg|agget|mjolk|skaldjur|rak|jordgubb|fisk|allerg)\\S*${ORD(8)} (?:svull|svaller|krak|utslag|kliar over)`, " allergisk reaktion", ` (?:geting|bi|humla)${ORD(5)} (?:munnen|halsen|tungan)`, ` nack\\S*${ORD(6)} ljuskansl`, ` ljuskansl\\S*${ORD(6)} nack`, ` (?:svalt|svalde|fatt i sig|fick i sig)${ORD(1)} (?:\\S*vatten)${ORD(5)} (?:host|trott|slo |konstig|andas)`, ` utslag${ORD(1)} over hela`, ` svull\\S*${ORD(5)} (?:tung|hals|ansikt|lapp|mun)`, ` (?:tung|hals|ansikt|lapp|mun)\\S*${ORD(4)} (?:svull|svaller)`, ` (?:svull|svaller)\\S*${ORD(3)} (?:tung|hals|ansikt|lapp|mun)`, " anafyla", " allerg\\S* chock", " allergichock", " getingstick\\S*(?: \\S+){0,6} svull", ` (?:stel|styv)${ORD(2)} nack`, ` (?:inte|svart)${ORD(3)} (?:boja|rora)${ORD(2)} nack`, " nackst", ` (?:prickar|utslag|flackar)${ORD(6)} (?:inte|ej) (?:forsvinner|bleknar|gar bort)`, ` (?:bla|blaa|lila|morkroda|blodroda)${ORD(1)} (?:prickar|flackar|utslag)`, " petekier", " hjarnhinneinflammation", " blodforgiftning", " sepsis", " not breathing", " can ?(?:not|t) breathe", " stopped breathing", " chok(?:ing|ed) ", " unconscious", " seizure", " blue lips", " lips are blue", " won t wake", " not waking", " drown", " unresponsive");
@@ -22606,7 +22632,7 @@ function trangst(svar) {
 	return l.length ? l.reduce((a, b) => b.svar.kvar < a.svar.kvar ? b : a) : null;
 }
 // packages/karna/src/beratta.ts
-const SMA = new Set("ingen inget inga kliar klåda utslag eksem slippa och att det som för med till vill ska har hon han hen den vår våra min mitt barn barnet någonting något några under högst max från eller inte utan bara lite mer men kan man ett två tre år kr kronor cm lång bor behöver letar söker efter present hela tiden upp ner när hälsar gärna finns svårt vaknar väntar trappor hiss mars alla allt fint fina bäst bästa älskar storlek ålder hennes hans bättre brukar börja börjar börjat ofta alltid aldrig själv våning våningen våningar budget vårt mitt första andra tredje fjärde pojke flicka dotter dottern sonen barnen båda bägge syskon snäll tack hjälp gammal gammalt gamla nåt någonting hemma liten litet stor stora dyrt billig billigt kommer snart kanske gillar tycker blir blev".split(" "));
+const SMA = new Set("ingen inget inga kliar klåda utslag eksem slippa och att det som för med till vill ska har hon han hen den vår våra min mitt barn barnet någonting något några under högst max från eller inte utan bara lite mer men kan man ett två tre år kr kronor cm lång bor behöver letar söker efter present hela tiden upp ner när hälsar gärna finns svårt vaknar väntar trappor hiss mars alla allt fint fina bäst bästa älskar storlek ålder hennes hans bättre brukar börja börjar börjat ofta alltid aldrig själv våning våningen våningar budget vårt mitt första andra tredje fjärde pojke flicka dotter dottern sonen barnen båda bägge syskon snäll tack hjälp gammal gammalt gamla nåt någonting hemma liten litet stor stora dyrt billig billigt kommer snart kanske gillar tycker blir blev plats lätt lätta nånting undrar tips idé veta hittar hitta passar passa runt cirka hatar sommar material massiv massivt ekologisk eksem hud känslig känsligt öppnar öppet ring ringa".split(" "));
 const NEDANFOR = {
 	0: null,
 	1: "0",
@@ -22614,9 +22640,9 @@ const NEDANFOR = {
 	3: "2",
 	5: "3"
 };
-/** Breda ämnen säger inte vilken vara man menar. */
 /** Ämnen som handlar om det barnet har på sig. */
 const PLAGGORD = [
+	"sjalv",
 	"klader",
 	"troja",
 	"byxa",
@@ -22629,6 +22655,7 @@ const PLAGGORD = [
 	"mysa",
 	"steg"
 ];
+/** Breda ämnen säger inte vilken vara man menar. */
 const BRED = [
 	"lek",
 	"klader",
@@ -22639,6 +22666,7 @@ const BRED = [
 ];
 /** varorForAlder ger id för det som är handplockat till åldern. bort är id ur forstod som besökaren har tagit bort. barn är kortet som är valt. */
 function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
+	text = text.replace(/(?<!bil)(?<!bilbarn)(?:barnstol|högstol|hög stol)/gi, "matstol");
 	const bort = val0.bort ?? [], hel = tolka(text, [...new Set(alla.flatMap((p) => p.farger.map((f) => f.namn)))], alla.map((p) => p.namn));
 	const o = {
 		...hel,
@@ -22654,6 +22682,7 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 		}
 	};
 	o.alder = o.aldrar[0] ?? null;
+	if (bort.includes("material")) o.material = null;
 	const smatt = ` ${text.toLowerCase()} `, alltbarn = val0.barnen ?? (val0.barn ? [val0.barn] : []), namngivna = val0.barn ? alltbarn.filter((b) => new RegExp(`(?<![a-zåäöé])${b.namn.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?(?![a-zåäöé])`).test(smatt)) : [], alltihop = !!val0.barn && alltbarn.length > 1 && /(?<![a-zåäö])(?:båda|bägge|barnen|syskonen|alla tre)(?![a-zåäö])/.test(smatt);
 	const tagna = new Set(AMNEN.filter((a) => bort.includes(a.id)).flatMap((a) => text.toLowerCase().split(/[^a-zåäöé]+/).filter((w) => a.skriver.test(w)))), slopade = /* @__PURE__ */ new Set([
 		...o.utan.material,
@@ -22671,6 +22700,8 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 		const am = AMNEN.filter((x) => o.amnen.includes(x.id) && (x.plats ? p.plats === x.plats || x.varan.test(namn) : x.varan.test(varan))), iNamn = am.some((a) => !BRED.includes(a.id) && a.varan.test(namn));
 		n += am.length * 6 + (iNamn ? 3 : 0) + (o.amnen.includes("present") && p.kategori === "lek" ? 1 : 0) + (o.amnen.includes("mysa") && /nalle|filt|gosedjur|kudde/.test(namn) ? 4 : 0);
 		if (annan && !langd && !plaggamne && p.plats) n -= 20;
+		if (o.amnen.includes("present") && !AMNEN.find((a) => a.id === "present").varan.test(varan) && !orden.some((w) => namn.includes(w))) n -= 20;
+		if (/mörkrä|rädd för mörk/i.test(text) && o.amnen.includes("somn")) n += /lampa/.test(namn) ? 6 : -20;
 		if (o.lage === "somn" && /säng|vagn/.test(namn) && !/säng|vagn/.test(smatt)) n -= 30;
 		if (o.lage === "somn" && !am.some((a) => a.id !== "present")) n -= 20;
 		if (o.amnen.length > 0 && o.amnen.every((a) => a === "kyla") && !p.plats && !/filt/.test(namn) && !o.aldrar.length) n -= 20;
@@ -22682,9 +22713,26 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 			"klader",
 			"rum"
 		].includes(x.id)));
-		if (till.length) skal.push(`Till ${till.slice(0, 2).map((x) => x.namn).join(" och ")}`);
+		if (till.length) {
+			const vanliga = till.filter((x) => !x.skal).slice(0, 2);
+			if (vanliga.length) skal.push(`Till ${vanliga.map((x) => x.namn).join(" och ")}`);
+			skal.push(...till.flatMap((x) => x.skal ?? []));
+		}
+		if (o.material) {
+			if (gjordAv(p, o.material)) {
+				n += 6;
+				skal.push(`Av ${p.material.toLowerCase()}`);
+			} else n -= 20;
+		}
+		if (o.hud && p.plats) {
+			if (/bomull/i.test(p.material) && ["overdel", "underdel"].includes(p.plats)) {
+				n += 6;
+				skal.push(`Av ${p.material.toLowerCase()}`);
+			} else n -= 6;
+		}
 		const traff = orden.filter((w) => egna.some((e) => nastan(w, e) || w.length > 4 && e.startsWith(w.slice(0, Math.max(4, w.length - 2))) || w.length > 3 && namn.includes(e) && e.endsWith(w)));
-		n += traff.reduce((a, w) => a + (namn.includes(w.slice(0, Math.max(4, w.length - 2))) ? 7 : 4), 0);
+		const iNamnet = (w) => namn.includes(w.slice(0, Math.max(4, w.length - 2))), namngiven = traff.some(iNamnet);
+		n += traff.reduce((a, w) => a + (iNamnet(w) ? 7 : 4), 0);
 		const passar = o.aldrar.filter((a) => iAlder(p.id, a));
 		if (passar.length) {
 			n += 3 + (varorForAlder[passar[0]].length - varorForAlder[passar[0]].indexOf(p.id)) / 20;
@@ -22692,7 +22740,7 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 		} else if (annan && o.alder && NEDANFOR[o.alder] && iAlder(p.id, NEDANFOR[o.alder])) {
 			n += 1;
 			skal.push(`Brukar passa från ${aldersnamn[NEDANFOR[o.alder]].toLowerCase()}`);
-		} else if (o.aldrar.length && nagonAlder(p.id) && !traff.length && !iNamn) n -= 20;
+		} else if (o.aldrar.length && nagonAlder(p.id) && !namngiven && !iNamn) n -= 20;
 		if (o.farg && n > 0 && p.farger.some((f) => f.namn === o.farg)) {
 			n += 2;
 			skal.push(`Finns i ${o.farg.toLowerCase()}`);
@@ -22718,21 +22766,23 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 			if (v.hopfalld) skal.push(`Hopfälld ${v.hopfalld.langd} × ${v.hopfalld.bredd} × ${v.hopfalld.hojd} cm`);
 			n += 3;
 		}
-		if (o.hogstOre && p.prisOre <= o.hogstOre) skal.push(`${kr(p.prisOre)}, under ${kr(o.hogstOre)}`);
+		if (o.hogstOre && p.prisOre <= o.hogstOre) skal.push(`Under ${kr(o.hogstOre)}`);
 		for (const m of o.utan.material) skal.push(`Utan ${m}`);
 		return {
 			p,
-			skal,
-			n
+			skal: [...new Set(skal)],
+			n,
+			am: am.map((a) => a.id),
+			namngiven
 		};
 	}), allas = bedomda.filter((x) => passarNagon(x.p)), poang = allas.filter((x) => !uteslut(x.p, o.utan));
-	const inom = poang.filter((x) => !o.hogstOre || x.p.prisOre <= o.hogstOre), traffar = inom.filter((x) => x.n > 0).sort((a, b) => b.n - a.n), slipper = o.utan.material.length + o.utan.farger.length > 0, bara = o.hogstOre !== null || o.langd !== null || o.farg !== null || slipper;
+	const inom = poang.filter((x) => !o.hogstOre || x.p.prisOre <= o.hogstOre), tyst = o.aldre || o.lage === "fragan" && !o.amnen.length && !o.aldrar.length, traffar = inom.filter((x) => x.n > 0 && !tyst).sort((a, b) => b.n - a.n), slipper = o.utan.material.length + o.utan.farger.length > 0, bara = o.hogstOre !== null || o.langd !== null || o.farg !== null || slipper;
 	const bast = [...poang].sort((a, b) => b.n - a.n)[0], dyrare = o.hogstOre && bast && bast.n >= (traffar[0]?.n ?? 0) + (traffar.length ? 3 : 0) && bast.n >= 3 && bast.p.prisOre > o.hogstOre ? bast.p : null;
-	const plagget = o.amnen.some((a) => AMNEN.find((x) => x.id === a)?.plats), val = [];
-	for (const x of traffar) if (val.length < 3 && !(o.saknas && x.n < 6) && (plagget || !val.some((v) => v.p.plats && v.p.plats === x.p.plats))) val.push(x);
+	const plagget = o.amnen.some((a) => AMNEN.find((x) => x.id === a)?.plats), val = [], namngiven = traffar[0]?.namngiven;
+	for (const x of traffar) if (val.length < 3 && !(o.saknas && x.n < 6) && !(val.length && namngiven && x.n < traffar[0].n * .6 && x.am.every((a) => val.some((v) => v.am.includes(a)))) && (plagget || !val.some((v) => v.p.plats && v.p.plats === x.p.plats))) val.push(x);
 	const utebliven = slipper ? AMNEN.find((a) => o.amnen.includes(a.id) && !BRED.includes(a.id) && allas.some((x) => a.varan.test(`${x.p.namn} ${x.p.text} ${x.p.material}`.toLowerCase())) && !val.some((x) => a.varan.test(`${x.p.namn} ${x.p.text} ${x.p.material}`.toLowerCase())))?.namn ?? null : null;
 	const forFel = bedomda.filter((x) => !passarNagon(x.p) && x.n >= 6 && !uteslut(x.p, o.utan) && AMNEN.some((a) => o.amnen.includes(a.id) && !BRED.includes(a.id) && a.id !== "forskola" && a.varan.test(`${x.p.namn} ${x.p.text}`.toLowerCase()) && !val.some((v) => a.varan.test(`${v.p.namn} ${v.p.text}`.toLowerCase())))).sort((a, b) => b.n - a.n)[0]?.p ?? null;
-	const exakt = val.length > 0, valda = exakt || o.saknas ? val : bara && !orden.length ? inom.filter((x) => x.n >= 0 && (!o.langd && !slipper || x.p.storlekar.length) && (!o.farg || x.p.farger.some((f) => f.namn === o.farg))).sort((a, b) => b.p.prisOre - a.p.prisOre).slice(0, 3) : [];
+	const exakt = val.length > 0, valda = exakt || o.saknas || tyst ? val : bara && orden.every((w) => o.farg && fargordet(w)) ? inom.filter((x) => x.n >= 0 && (!o.langd && !slipper || x.p.storlekar.length) && (!o.farg || x.p.farger.some((f) => f.namn === o.farg))).sort((a, b) => b.p.prisOre - a.p.prisOre).slice(0, 3) : [];
 	const stor = (s) => s[0].toUpperCase() + s.slice(1), forstod = [
 		...o.aldrar.map((a) => ({
 			id: `alder-${a}`,
@@ -22766,6 +22816,10 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 			id: `utan-${x}`,
 			namn: `Inte ${AMNEN.find((a) => a.id === x).namn}`
 		})),
+		o.material && {
+			id: "material",
+			namn: `I ${o.material}`
+		},
 		o.hogstOre && {
 			id: "pris",
 			namn: `Högst ${kr(o.hogstOre)}`
@@ -22785,7 +22839,8 @@ function beratta(text, alla, varorForAlder, aldersnamn, val0 = {}) {
 		stoppad: exakt && !utebliven ? null : allas.filter((x) => x.n >= 6 && !poang.includes(x)).sort((a, b) => b.n - a.n)[0]?.p ?? null,
 		exakt: exakt || bara && valda.length > 0,
 		dyrare,
-		fragaAlder: !o.alder && !langd && !o.amnen.includes("vagn") && !o.lage
+		billigast: o.hogstOre && !valda.length && !dyrare && !inom.length ? [...poang].sort((a, b) => a.p.prisOre - b.p.prisOre)[0]?.p ?? null : null,
+		fragaAlder: !tyst && !o.alder && !langd && !o.amnen.includes("vagn") && !o.lage
 	};
 }
 // packages/karna/src/sorter.ts
@@ -22878,6 +22933,26 @@ function forAldern(alla, alder, sorter, antal = 8) {
 	const markta = alla.filter((p) => p.aldrar?.includes(alder) && finnsKvar(p)), ur = sorter.flatMap((s) => avSorten(alla.filter((p) => !p.aldrar?.length || p.aldrar.includes(alder)), s, 1));
 	return [...new Map([...markta, ...ur].map((p) => [p.id, p])).values()].slice(0, antal);
 }
+// packages/karna/src/klaefter.ts
+const v = (x) => ({
+	dag: "i dag",
+	min: 9,
+	max: 12,
+	kanns: 9,
+	vind: 3,
+	blott: false,
+	sno: false,
+	...x
+});
+v({ blott: true }), v({
+	min: 1,
+	max: 4,
+	kanns: 1
+}), v({
+	min: 20,
+	max: 24,
+	kanns: 20
+});
 // packages/data/src/guider.ts
 const K = (namn, url) => ({
 	namn,
@@ -22909,10 +22984,11 @@ const GUIDER = [
 		"feber",
 		"febrig",
 		"temp",
+		"37",
 		"38",
 		"39",
 		"40",
-		"grader"
+		"41"
 	]),
 	utkast("magsjuka", "halsa", "Vad gör jag när barnet är magsjukt?", "Ge lite dryck ofta, även om barnet kräks.", [
 		"Vätskeersättning från apoteket är bäst om barnet kräks mycket eller har kraftig diarré. Följ texten på förpackningen. Ett barn som ammas kan fortsätta amma.",
@@ -22953,8 +23029,13 @@ const GUIDER = [
 		"rygg",
 		"samsov",
 		"spjälsäng",
-		"napp",
-		"babynest"
+		"sova med napp",
+		"napp när",
+		"babynest",
+		"filt i säng",
+		"täcke i säng",
+		"varmt i sovrum",
+		"varmt ska det vara i sovrum"
 	]),
 	utkast("smaka-mat", "mat", "När kan barnet börja smaka mat?", "De flesta barn är redo för mat vid ungefär sex månader.", [
 		"Från fyra månader går det bra med små smakprov, så lite som ryms på en fingertopp. De ersätter inte amning eller modersmjölksersättning.",
@@ -23030,6 +23111,10 @@ const GUIDER = [
 		"klär",
 		"klädd",
 		"klä på",
+		"ha på sig",
+		"ha på mig ute",
+		"plusgrader",
+		"grader ute",
 		"kallt",
 		"minusgrad",
 		"minus",
@@ -23077,8 +23162,12 @@ const GUIDER = [
 		"börja gå",
 		"krypa",
 		"kryper",
-		"prata",
-		"pratar",
+		"börja prata",
+		"börjar prata",
+		"börjar barn prata",
+		"pratar inte",
+		"lära sig prata",
+		"börjar barn gå",
 		"första ord",
 		"utveckl",
 		"sitta själv",
@@ -23144,6 +23233,15 @@ const GUIDER = [
 		"bits",
 		"biter",
 		"slåss",
+		"slår sin",
+		"slår sitt",
+		"slår sina",
+		"slår sin lillebror",
+		"slår sin lillasyster",
+		"slår sitt syskon",
+		"slår andra",
+		"slår mig",
+		"knuffar",
 		"arg",
 		"ilsk",
 		"vredes"
@@ -25094,6 +25192,87 @@ const bitar = (n) => ({
 	bitar_in: Math.ceil(n.in + n.cacheIn * 1.25 + n.cacheUt * .1),
 	bitar_ut: n.ut
 });
+// packages/chatt/src/butikssvar.ts
+const TAL = [
+	"en",
+	"ett",
+	"två",
+	"tre",
+	"fyra",
+	"fem",
+	"sex",
+	"sju",
+	"åtta"
+];
+const talet = (t) => /^\d/.test(t) ? Number(t) : t === "ett" || t === "en" ? 1 : TAL.indexOf(t);
+const SVAR = [
+	[/^\s*(?:hej|hejsan|hallå|tjena|god (?:morgon|kväll))[\s!.,]*$/i, { text: "Hej! Fråga om sömn, mat, kläder, storlekar eller något ur butiken. Skriv gärna hur gammalt barnet är." }],
+	[/^\s*(?:tack|tusen tack|toppen|bra|perfekt|okej|ok)(?: så mycket| för hjälpen)?[\s!.,]*$/i, { text: "Varsågod! Skriv om det är något mer." }],
+	[/prata med (?:någon|nån|er|en människa|kundtjänst|en person)|kundtjänst|kontakta er|ringa? (?:er|mig)|telefonnummer|mejla/i, {
+		text: "Skriv till oss på sidan Kontakt, så svarar en människa.",
+		lank: ["/kontakt", "Till Kontakt"]
+	}],
+	[/öppettid|(?:har|är) ni öppet|öppnar ni|stänger ni|var ligger (?:ni|er|butiken)|fysisk butik/i, {
+		text: "Vi finns bara på nätet, så butiken är öppen dygnet runt.",
+		lank: ["/butik", "Till butiken"]
+	}],
+	[/klarna|swish|betala|betalsätt|faktura|delbetal/i, {
+		text: "I kassan ser du vilka betalsätt som går att använda, innan du bestämmer dig.",
+		lank: ["/villkor", "Köpvillkor"]
+	}],
+	[/\brea\b|rabatt|nedsatt|kampanj|erbjudande/i, {
+		text: "Är priset sänkt på en vara står det vid varan.",
+		lank: ["/butik", "Till butiken"]
+	}],
+	[/(?:säg(?:er|a)|sluta|avsluta).*(?:klubben|medlem|prenumer|abonne)/i, {
+		text: "Medlemskapet säger du upp själv under Konto och Medlemskap. Du behöver inte höra av dig till oss.",
+		lank: ["/konto/medlemskap", "Ditt medlemskap"]
+	}],
+	[/(?:radera|ta(?:r)? bort|avsluta).*(?:konto|uppgifter)/i, {
+		text: "Du raderar kontot själv under Konto och Uppgifter.",
+		lank: ["/konto/uppgifter", "Dina uppgifter"]
+	}],
+	[/(?:sparar|lagrar|gör) ni.*(?:bild|foto|uppgift)|integritet|gdpr|personuppgift/i, {
+		text: "Vi ber aldrig om foton på barn. Ett foto av ert rum stannar i webbläsaren tills ni själva sparar rummet i ett konto. Om barnen räcker det med smeknamn och längd.",
+		lank: ["/integritet", "Så sparar vi"]
+	}],
+	[/mät(?:er|a).*(?:barnet|längd|lång)/i, {
+		text: "Låt barnet stå mot en vägg utan skor, lägg en bok plant på huvudet och gör ett litet streck. Mät från golvet till strecket. Ett litet barn mäter du liggande, från hjässan till hälen.",
+		lank: ["/barnet", "Skriv in längden"]
+	}],
+	[/mät(?:er|a).*(?:fot|fötter|sko)/i, { text: "Ställ foten på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån. Mät båda fötterna och gå efter den längsta. Skor behöver vara lite längre än foten." }],
+	[/storlek.*?(?<![a-zåäö])(\d|en|ett|två|tre|fyra|fem|sex|sju|åtta)[ -]?(?:åring|år)(?![a-zåäö]*mån)/i, (m) => {
+		const ar = talet(m[1].toLowerCase()), cm = Math.round(langdOm(50, ar * 12));
+		return /sko/i.test(m.input ?? "") ? { text: "Skostorleken skiljer mycket mellan barn i samma ålder, så mät foten. Ställ den på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån." } : {
+			text: `Vid ${ar} år är många barn runt ${cm} cm långa och har storlek ${sizeFor(cm)}. Mät gärna från hjässan till hälen innan du köper, för det är längden som avgör.`,
+			lank: ["/provrum", "Se kläderna i Provrummet"]
+		};
+	}],
+	[/(?:packa|med(?: oss)?|behöv).*(?:till|på|inför) (?:bb|förlossningen)(?![a-zåäö])/i, {
+		text: "Det mesta finns redan på förlossningen. Vi har en färdig lista att bocka av.",
+		lank: ["/packlistor/bb-vaskan", "Packlistan till BB"]
+	}],
+	[/(?:packa|med(?: oss)?|behöv).*(?:till|på|inför) (?:förskolan|dagis|inskolningen)/i, {
+		text: "Vi har en färdig lista till inskolningen. Den säger också vad ni kan lämna hemma.",
+		lank: ["/packlistor/inskolning", "Packlistan till inskolningen"]
+	}],
+	[/(?:hur|kan).*(?:fungerar|funkar|använder|gör).*(?:rummet|rum\b)/i, {
+		text: "I Rummet ställer ni in möbler i rätt storlek, i vårt exempelrum eller i ett foto av ert eget. Markera något ni vet längden på, till exempel en dörr, så stämmer måtten.",
+		lank: ["/rummet", "Öppna Rummet"]
+	}],
+	[/leksak.*(?:säker|säkra|farlig)|(?:säker|säkra|farlig).*leksak/i, {
+		text: "Vi skriver bara ut märkningar och åldrar som vi har papper på. Hittar du inte svaret på varans sida, fråga oss under Kontakt innan du köper.",
+		lank: ["/kontakt", "Till Kontakt"]
+	}]
+];
+/** Svaret, eller null när frågan hör hemma någon annanstans. */
+function butikssvar(f) {
+	for (const [r, s] of SVAR) {
+		const m = f.match(r);
+		if (m) return typeof s === "function" ? s(m) : s;
+	}
+	return null;
+}
 // packages/chatt/src/utanai.ts
 const FYLLNAD = /^(?:vill|ha|har|ni|en|ett|jag|till|den|det|på|och|för|med|som|är|kan|ska|finns|någon|något|bra|tips|vad|vilken|vilket|vilka|hur|när|var|varm|söker|letar|behöver|köpa|visa|mig|barn|barnet|dag|regnig|min|mitt|mina|inte|hon|han|hen|vara|här|där|det|sig)$/;
 const ALDERSNAMN = Object.fromEntries(ALDRAR.map((a) => [a.id, a.namn]));
@@ -25188,6 +25367,30 @@ async function svaraUtanAi(l, skicka) {
 			namn
 		}]
 	}), o = tolka(f, [], l.varor.map((p) => p.namn)), kollad = !omHalsa(f);
+	const eget = kollad ? butikssvar(f) : null;
+	if (eget) {
+		text(eget.text);
+		if (eget.lank) oppna(...eget.lank);
+		return;
+	}
+	if (/rädd för mörk|mörkrä/i.test(f)) {
+		text("Vi har ingen granskad guide om det än. En nattlampa ger ett svagt ljus att somna till.");
+		const ids = l.varor.filter((p) => /nattlampa/i.test(p.namn)).map((p) => p.id);
+		if (ids.length) skicka({
+			typ: "varor",
+			ids
+		});
+		return;
+	}
+	if (kollad && /(?:vill inte|vägrar|hatar att|själv).*klä(?:r)? (?:på|av)? ?sig|klä(?:r)? (?:på|av) sig själv/i.test(f)) {
+		const v = beratta("klä på sig själv", l.varor, forstVaror(l.varor), ALDERSNAMN).val.map((x) => x.p.id);
+		text(`Vi har ingen granskad guide om det än.${v.length ? " De här är lätta för små händer att ta på själva." : ""}`);
+		if (v.length) skicka({
+			typ: "varor",
+			ids: v
+		});
+		return;
+	}
 	if (kollad && /\bfrakt|vad kostar det att skicka|hemleverans|leveranstid/i.test(f)) {
 		text(`Frakten räknas ut innan du betalar. Den står under varukorgen och i kassan, och där ser du också hur lång tid det tar.`);
 		return oppna("/villkor", "Köpvillkor");
@@ -25198,7 +25401,7 @@ async function svaraUtanAi(l, skicka) {
 	}
 	if (kollad && /tvätta(?! hä|r? hand)|torktumla|strykas?\b/i.test(f)) return text("Tvättråden står under Material och skötsel på varje vara. Finns de inte där gäller lappen i plagget. Ull mår bäst av ullprogram och sval vattentemperatur.");
 	if (kollad && /giftfri|miljö|märkning|certifi|öko|hållbar/i.test(f)) return text("Materialet står på varje vara, och märkningar visar vi bara när vi har papper på dem. Hittar du inte det du undrar över, fråga oss under Kontakt.");
-	if (kollad && /vagn/i.test(f) && /hiss|trapp|bagage|dörr|går (?:den )?in|får plats/i.test(f)) {
+	if (kollad && /vagn/i.test(f) && /hiss|trapp|bagage|dörr|går (?:den |vagnen )?in|får plats|volvo|kombi|(?<![a-zåäö])bil(?:en)?(?![a-zåäö])/i.test(f)) {
 		text("Det räknar Vagnprovet ut. Skriv in dörren, hissen, trapporna och bagaget, så ser ni direkt hur många centimeter det är till godo, eller vad som är för trångt.");
 		return oppna("/vagnprovet", "Öppna Vagnprovet");
 	}
@@ -25217,8 +25420,8 @@ async function svaraUtanAi(l, skicka) {
 			lankar: [lankTill("provrum", null)]
 		});
 	}
-	if (kollad && /tips på lek|leka|pyssl|regnig dag|tråkigt|hitta på/i.test(f)) return text(LEK);
-	if (o.saknas && kollad) {
+	if (kollad && /tips på lek|leka|pyssl|regnig dag|tråkigt|hitta på|göra när det (?:regnar|är dåligt väder)/i.test(f)) return text(LEK);
+	if (o.saknas && kollad && !/sluta med/i.test(f)) {
 		text(`Vi säljer inga ${o.saknas} än.`);
 		if (!guide()) oppna("/behovs", "Vad behövs nu?");
 		return;
