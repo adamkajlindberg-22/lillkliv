@@ -25245,10 +25245,16 @@ const SVAR = [
 		text: "Låt barnet stå mot en vägg utan skor, lägg en bok plant på huvudet och gör ett litet streck. Mät från golvet till strecket. Ett litet barn mäter du liggande, från hjässan till hälen.",
 		lank: ["/barnet", "Skriv in längden"]
 	}],
-	[/mät(?:er|a).*(?:fot|fötter|sko)/i, { text: "Ställ foten på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån. Mät båda fötterna och gå efter den längsta. Skor behöver vara lite längre än foten." }],
+	[/mät(?:er|a).*(?:fot|fötter|sko)/i, {
+		text: "Ställ foten på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån. Mät båda fötterna och gå efter den längsta. Skriv längden i Skoprovet, så ser du storleken och hur mycket plats det blir framför tårna.",
+		lank: ["/skoprovet", "Öppna Skoprovet"]
+	}],
 	[/storlek.*?(?<![a-zåäö])(\d|en|ett|två|tre|fyra|fem|sex|sju|åtta)[ -]?(?:åring|år)(?![a-zåäö]*mån)/i, (m) => {
 		const ar = talet(m[1].toLowerCase()), cm = Math.round(langdOm(50, ar * 12));
-		return /sko/i.test(m.input ?? "") ? { text: "Skostorleken skiljer mycket mellan barn i samma ålder, så mät foten. Ställ den på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån." } : {
+		return /sko/i.test(m.input ?? "") ? {
+			text: "Skostorleken skiljer mycket mellan barn i samma ålder, så mät foten. Ställ den på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån. Sedan räknar Skoprovet ut storleken.",
+			lank: ["/skoprovet", "Öppna Skoprovet"]
+		} : {
 			text: `Vid ${ar} år är många barn runt ${cm} cm långa och har storlek ${sizeFor(cm)}. Mät gärna från hjässan till hälen innan du köper, för det är längden som avgör.`,
 			lank: ["/provrum", "Se kläderna i Provrummet"]
 		};
@@ -25332,7 +25338,17 @@ async function svaraUtanAi(l, skicka) {
 		});
 	}
 	if (/(?:när|hur ofta).*\b(?:byta?|byter|växl\S*|upp i|nästa|större)\b.*(?:storlek|skor?\b|kläder)/i.test(f) && !/köpt|beställ|kvitto|order/i.test(f)) {
-		text(/sko/i.test(f) ? "När det knappt finns någon plats kvar framför den längsta tån. Känn efter då och då, för små fötter växer fort. Mät så här: ställ foten på ett papper med hälen mot en vägg, och gör ett streck vid den längsta tån." : "När barnets längd har passerat storleken. Storlek 92 är till exempel för barn upp till 92 cm. I Växer i ser ni ungefär när nästa storlek behövs.");
+		if (/sko/i.test(f)) {
+			text("När det är mindre än en halv centimeter kvar framför den längsta tån. Känn efter då och då, för små fötter växer fort. I Skoprovet skriver du fotens längd och ser ungefär hur länge skorna räcker.");
+			return skicka({
+				typ: "oppna",
+				lankar: [{
+					till: "/skoprovet",
+					namn: "Öppna Skoprovet"
+				}]
+			});
+		}
+		text("När barnets längd har passerat storleken. Storlek 92 är till exempel för barn upp till 92 cm. I Växer i ser ni ungefär när nästa storlek behövs.");
 		return skicka({
 			typ: "oppna",
 			lankar: [{
@@ -25419,6 +25435,10 @@ async function svaraUtanAi(l, skicka) {
 	if (kollad && /vagn/i.test(f) && /hiss|trapp|bagage|dörr|går (?:den |vagnen )?in|får plats|volvo|kombi|(?<![a-zåäö])bil(?:en)?(?![a-zåäö])/i.test(f)) {
 		text("Det räknar Vagnprovet ut. Skriv in dörren, hissen, trapporna och bagaget, så ser ni direkt hur många centimeter det är till godo, eller vad som är för trångt.");
 		return oppna("/vagnprovet", "Öppna Vagnprovet");
+	}
+	if (kollad && /skostorlek|(?<![a-zåäö])(?:skor?(?:na)?|stövlar(?:na)?|fot(?:en)?|fötter(?:na)?)(?![a-zåäö])/i.test(f) && /storlek|plats|växtmån|passa|för (?:stor|små|trång)|hur stor/i.test(f)) {
+		text("Gå efter foten, inte åldern. Mät den stående, från hälen till den längsta tån. Skriv längden i Skoprovet, så ser du storleken, hur mycket plats det blir framför tårna och ungefär hur länge skorna räcker.");
+		return oppna("/skoprovet", "Öppna Skoprovet");
 	}
 	const langder = [...new Set([...f.matchAll(/\b(\d{2,3})(?=\s*(?:cm|centimeter|lång)|\s*(?:och|,)\s*\d{2,3}\s*(?:cm|centimeter))/gi)].map((m) => Number(m[1])))].filter((n) => n >= 40 && n <= 160), alla = langder.length ? langder : /storlek/i.test(f) && l.barn ? [l.barn.langd] : [];
 	if (alla.length) {
