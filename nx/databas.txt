@@ -2796,6 +2796,568 @@ end $$;
 revoke execute on function public.avsluta_prov() from public, anon, authenticated;
 grant execute on function public.avsluta_prov() to service_role;
 
+-- Köp i Shopifys kassa: ångra, orderlistan, önskelistan och medlemmarnas frakt.
+
+------------------------------------------------------------------ Tabeller
+
+-- Ett köp som öppnats i Shopifys kassa. referens är ett slumpat nummer som följer med ordern, så att Shopifys besked går att para ihop med köpet.
+-- Namn, adress och belopp finns bara hos Shopify. Av e-posten sparas ett kondensat, så att den som loggar in med samma adress ser sina köp.
+create table public.shopifykop (
+  referens uuid primary key, anvandare uuid references auth.users (id) on delete set null, epost_hash bytea,
+  rader jsonb not null check (jsonb_typeof(rader) = 'array' and jsonb_array_length(rader) between 1 and 50),
+  nummer text, lank text, sparning text, sparlank text,
+  skapad timestamptz not null default now(), betald timestamptz, skickad timestamptz, avbruten timestamptz
+);
+create index shopifykop_anvandare on public.shopifykop (anvandare) where betald is not null;
+create index shopifykop_epost on public.shopifykop (epost_hash) where betald is not null;
+create index shopifykop_obetalda on public.shopifykop (skapad) where betald is null;
+
+-- "Ångra avtalet här" för köp hos Shopify. Kunden skriver själv vilket köp det gäller, så inget behöver slås upp.
+create table public.angerbegaran (
+  id uuid primary key default gen_random_uuid(), prov boolean not null,
+  namn text not null check (char_length(namn) between 1 and 80), nummer text not null check (char_length(nummer) between 1 and 30), epost text not null check (char_length(epost) <= 254 and epost ~ '^[^\s@]+@[^\s@]+\.[^\s@]+$'),
+  allt boolean not null, vad text not null default '' check (char_length(vad) <= 600), orsak text check (orsak in ('for_liten', 'for_stor', 'annan_farg', 'annat')),
+  begard timestamptz not null default now(), klar timestamptz, check (allt or vad <> '')
+);
+create index angerbegaran_epost on public.angerbegaran (lower(epost), begard);
+
+do $$ declare t text; begin
+  foreach t in array array['shopifykop', 'angerbegaran'] loop
+    execute format('alter table public.%I enable row level security', t); execute format('revoke all on public.%I from anon, authenticated', t); execute format('grant select on public.%I to service_role', t);
+  end loop;
+end $$;
+alter table public.utskick drop constraint utskick_mall_check;
+alter table public.utskick add constraint utskick_mall_check check (mall in ('orderbekraftelse', 'skickad', 'levererad', 'angra', 'retur_mottagen', 'pengar_tillbaka', 'avbruten',
+  'medlem_valkommen', 'medlem_bytt', 'medlem_uppsagt', 'medlem_fornyas', 'medlem_obetalt', 'medlem_slut', 'klubb_angrat', 'bilder_kopta', 'storlek', 'anger_mottagen', 'anger_butiken'));
+
+------------------------------------------------------------------ Ångra
+
+-- Bekräftelsen går till kunden och ett besked till butiken. Trycker någon två gånger blir det ändå en begäran och ett mejl.
+create function public.angra_kop(namn text, nummer text, epost text, allt boolean, vad text default '', orsak text default null, prov boolean default false) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare a public.angerbegaran; nr text := upper(regexp_replace(coalesce(angra_kop.nummer, ''), '\s', '', 'g')); mejl text := btrim(coalesce(angra_kop.epost, '')); vem text := btrim(regexp_replace(coalesce(angra_kop.namn, ''), '\s+', ' ', 'g')); det text := case when angra_kop.allt then '' else btrim(coalesce(angra_kop.vad, '')) end; butik text := (select i.varde ->> 'epost' from public.installningar i where i.nyckel = 'foretag'); d jsonb;
+begin
+  if nr ~ '^\d+$' then nr := '#' || nr; end if;
+  if vem = '' then raise exception 'namn_saknas'; end if;
+  if mejl !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' or char_length(mejl) > 254 then raise exception 'fel_epost'; end if;
+  if nr !~ '^#?[A-Z0-9ÅÄÖ._-]{1,29}$' then raise exception 'fel_ordernummer'; end if;
+  if angra_kop.allt is null or not angra_kop.allt and det = '' then raise exception 'inget_valt'; end if;
+  -- Bekräftelsen skickas till en adress som vem som helst kan skriva in, så den får aldrig bära med sig länkar.
+  if char_length(vem) > 80 or char_length(det) > 600 or vem || ' ' || det ~* '(https?:|www\.|<|>|[a-z0-9]\.(se|com|net|org|ru|info|io)\M)' then raise exception 'inga_lankar'; end if;
+  perform pg_advisory_xact_lock(hashtext('anger:' || lower(mejl)));
+  select * into a from public.angerbegaran x where lower(x.epost) = lower(mejl) and x.nummer = nr and x.allt = angra_kop.allt and x.vad = det and x.klar is null and x.begard > now() - interval '1 day' order by x.begard desc limit 1;
+  if a.id is null then
+    if (select count(*) from public.angerbegaran x where lower(x.epost) = lower(mejl) and x.begard > now() - interval '1 day') >= 8 then raise exception 'for_manga'; end if;
+    insert into public.angerbegaran (prov, namn, nummer, epost, allt, vad, orsak) values (coalesce(angra_kop.prov, false), vem, nr, mejl, angra_kop.allt, det, angra_kop.orsak) returning * into a;
+    d := jsonb_build_object('prov', a.prov, 'anger', jsonb_build_object('namn', a.namn, 'nummer', a.nummer, 'epost', a.epost, 'allt', a.allt, 'vad', a.vad, 'orsak', a.orsak, 'begard', a.begard));
+    insert into public.utskick (mall, till, data) values ('anger_mottagen', a.epost, d);
+    if coalesce(butik, '') <> '' then insert into public.utskick (mall, till, data) values ('anger_butiken', butik, d); end if;
+  end if;
+  return jsonb_build_object('nummer', a.nummer, 'epost', a.epost, 'namn', a.namn, 'allt', a.allt, 'vad', a.vad, 'begard', a.begard, 'prov', a.prov);
+end $$;
+create function public.admin_angerbegaran() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform privat.krav_admin();
+  return (select coalesce(jsonb_agg(to_jsonb(a) order by a.klar nulls first, a.begard), '[]') from (select * from public.angerbegaran x where x.klar is null or x.klar > now() - interval '30 days' order by x.begard desc limit 200) a);
+end $$;
+create function public.admin_anger_klar(id uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare nr text;
+begin
+  perform privat.krav_admin();
+  update public.angerbegaran a set klar = now() where a.id = admin_anger_klar.id and a.klar is null returning a.nummer into nr;
+  if nr is not null then perform privat.logga('Tog hand om en ånger', nr); end if;
+end $$;
+
+------------------------------------------------------------------ Köpen
+
+-- Innan kassan öppnas. Från en önskelista hålls sakerna i 35 minuter, precis som i vår egen kassa.
+create function public.shopifykop_nytt(referens uuid, rader jsonb, anvandare uuid default null, onskekod text default null) returns void language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare l uuid; r jsonb; ut jsonb := '[]'; onskan uuid;
+begin
+  if shopifykop_nytt.onskekod is not null then
+    select x.id into l from public.onskelistor x where x.kod = shopifykop_nytt.onskekod for update;
+    if l is null then raise exception 'listan_finns_inte'; end if;
+  end if;
+  for r in select * from jsonb_array_elements(shopifykop_nytt.rader) loop
+    if l is not null then
+      update public.onskerader w set reserverad = now() where w.id = (select x.id from public.onskerader x where x.lista_id = l and x.produkt_id = r ->> 'id' and x.farg_kod = r ->> 'farg' and x.storlek is not distinct from r ->> 'storlek'
+        and not x.tagen and (x.reserverad is null or x.reserverad < now() - interval '35 minutes') order by x.skapad limit 1) returning w.id into onskan;
+      if onskan is null or (r ->> 'antal')::int <> 1 then raise exception 'redan_tagen'; end if;
+      r := r || jsonb_build_object('onskan', onskan);
+    end if;
+    ut := ut || jsonb_build_array(r);
+  end loop;
+  insert into public.shopifykop (referens, rader, anvandare) values (shopifykop_nytt.referens, ut, (select u.id from auth.users u where u.id = shopifykop_nytt.anvandare)) on conflict do nothing;
+end $$;
+-- Kunden valde att inte köpa. Då blir sakerna på önskelistan lediga direkt. Kommer betalningen ändå gäller den.
+create function public.shopifykop_slapp(referens uuid) returns void language sql security definer set search_path = '' as $$
+  update public.onskerader w set reserverad = null where not w.tagen and w.id in (select (r ->> 'onskan')::uuid from public.shopifykop k, jsonb_array_elements(k.rader) r where k.referens = shopifykop_slapp.referens and k.betald is null);
+$$;
+create function privat.kop_utat(k public.shopifykop) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object('referens', k.referens, 'nummer', k.nummer, 'lank', k.lank, 'sparning', k.sparning, 'sparlank', k.sparlank, 'betald', k.betald, 'skickad', k.skickad, 'avbruten', k.avbruten,
+    'rader', (select jsonb_agg(r - 'onskan' order by n) from jsonb_array_elements(k.rader) with ordinality x(r, n)));
+$$;
+-- Shopifys besked om en order. Samma besked kan komma flera gånger och i fel ordning, så varje sak händer en gång och inget tas tillbaka.
+create function public.shopify_order(referens uuid, nummer text, lank text default null, epost text default null, skickad boolean default false, sparning text default null, sparlank text default null, avbruten boolean default false) returns text language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare k public.shopifykop; mejl text := nullif(lower(btrim(coalesce(shopify_order.epost, ''))), '');
+begin
+  select * into k from public.shopifykop x where x.referens = shopify_order.referens for update;
+  if k.referens is null then return 'okand'; end if;
+  if k.betald is null then
+    update public.shopifykop x set betald = now(), nummer = shopify_order.nummer, epost_hash = sha256(convert_to(mejl, 'UTF8')), anvandare = coalesce(x.anvandare, (select u.id from auth.users u where lower(u.email) = mejl)) where x.referens = k.referens returning * into k;
+    update public.onskerader w set tagen = true, reserverad = null where w.id in (select (r ->> 'onskan')::uuid from jsonb_array_elements(k.rader) r);
+  end if;
+  if shopify_order.avbruten and k.avbruten is null then
+    update public.shopifykop x set avbruten = now() where x.referens = k.referens returning * into k;
+    update public.onskerader w set tagen = false where w.id in (select (r ->> 'onskan')::uuid from jsonb_array_elements(k.rader) r);
+  end if;
+  if shopify_order.skickad and k.skickad is null and k.avbruten is null then
+    update public.shopifykop x set skickad = now() where x.referens = k.referens returning * into k;
+    if k.anvandare is not null then perform privat.avisera(k.anvandare, 'order', 'Paketet är på väg', 'Tryck för att följa det.', '/ordrar'); end if;
+  end if;
+  update public.shopifykop x set lank = coalesce(shopify_order.lank, x.lank), sparning = coalesce(nullif(shopify_order.sparning, ''), x.sparning), sparlank = coalesce(shopify_order.sparlank, x.sparlank) where x.referens = k.referens;
+  return 'klar';
+end $$;
+-- Den som har referensen öppnade köpet i sin egen webbläsare. Null tills Shopify har sagt att det är klart.
+create function public.shopifykop_visa(referens uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select privat.kop_utat(k) from public.shopifykop k where k.referens = shopifykop_visa.referens and k.betald is not null;
+$$;
+create function public.mina_shopifykop() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(privat.kop_utat(k) order by k.betald desc), '[]') from public.shopifykop k
+  where k.betald is not null and (select auth.uid()) is not null and (k.anvandare = (select auth.uid()) or k.epost_hash = sha256(convert_to(lower((select auth.jwt()) ->> 'email'), 'UTF8')));
+$$;
+-- Från vilken summa den här kunden har fri frakt. Null är vanlig frakt.
+create function public.klubb_frakt(anvandare uuid) returns int language sql stable security definer set search_path = '' as $$ select (privat.niva(privat.familj_for(klubb_frakt.anvandare)) ->> 'friFraktOre')::int $$;
+
+------------------------------------------------------------------ Städa, lämna ut och radera
+
+-- [ANTAGANDE] Köp som aldrig blev av glöms efter 30 dagar, och en ångerbegäran ett år efter att den är klar.
+create or replace function privat.rensa_utskick() returns void language sql security definer set search_path = '' as $$
+  update public.utskick u set data = '{"rensad": true}', till = '' where not u.data ? 'rensad' and (u.klar < now() - interval '3 days' or u.status = 'fel' and u.skapad < now() - interval '30 days');
+  delete from public.shopifykop k where k.betald is null and k.skapad < now() - interval '30 days';
+  delete from public.angerbegaran a where a.klar < now() - interval '1 year';
+$$;
+create function public.mina_angerbegaran() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(to_jsonb(a) - 'id' order by a.begard), '[]') from public.angerbegaran a where lower(a.epost) = (select lower(x.email) from auth.users x where x.id = (select auth.uid()));
+$$;
+create or replace function public.mina_uppgifter() returns jsonb language plpgsql stable set search_path = '' as $$
+begin
+  perform privat.krav_ny_kod();
+  return public.mitt_konto() || jsonb_build_object('hamtad', now(), 'ordrar', public.mina_ordrar(), 'shopifykop', public.mina_shopifykop(), 'angerbegaran', public.mina_angerbegaran(), 'onskelista', public.min_onskelista(), 'chattar', public.mina_chattar(), 'klubbkop', public.mina_klubbkop(), 'aviseringar', public.mina_aviseringar(), 'utskick', public.mina_utskick());
+end $$;
+-- Anropas av radera_konto. Kvar blir en ångerbegäran som inte är klar, med sin bekräftelse, och orderns mejl tills de har gått iväg.
+create or replace function privat.glom_mejl(jag uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare adress text := (select lower(u.email) from auth.users u where u.id = glom_mejl.jag);
+begin
+  delete from public.utskick u where lower(u.till) = adress and u.order_id is null and not (u.mall in ('klubb_angrat', 'anger_mottagen') and u.status in ('vantar', 'pagar'));
+  update public.utskick u set data = '{"rensad": true}', till = '' where lower(u.till) = adress and u.order_id is not null and u.status not in ('vantar', 'pagar');
+  delete from public.forbrukning f where f.vem = 'person:' || glom_mejl.jag;
+  delete from public.angerbegaran a where lower(a.epost) = adress and a.klar is not null;
+  delete from public.shopifykop k where k.anvandare = glom_mejl.jag or k.epost_hash = sha256(convert_to(adress, 'UTF8'));
+end $$;
+
+------------------------------------------------------------------ Vem som får anropa vad
+
+do $$ declare f record; server text[] := array['angra_kop', 'shopifykop_nytt', 'shopifykop_slapp', 'shopify_order', 'shopifykop_visa', 'klubb_frakt']; begin
+  for f in select p.oid::regprocedure as namn, p.proname, n.nspname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where (n.nspname = 'public' and p.proname = any (server || array['mina_shopifykop', 'mina_angerbegaran', 'admin_angerbegaran', 'admin_anger_klar'])) or (n.nspname = 'privat' and p.proname in ('kop_utat', 'rensa_utskick', 'glom_mejl')) loop
+    execute format('revoke execute on function %s from public, anon, authenticated, service_role', f.namn);
+    if f.nspname = 'public' then execute format('grant execute on function %s to %I', f.namn, case when f.proname = any (server) then 'service_role' else 'authenticated' end); end if;
+  end loop;
+end $$;
+
+-- Gratissvaren och medlemskapets svar räknas var för sig. Förut delade de räknare när medlemskapet började den första i en månad,
+-- och då drogs gratissvaren av från det man hade betalat för.
+
+create function privat.fragetyp(familj uuid) returns text language sql stable security definer set search_path = '' as $$
+  select case when privat.nivaid(fragetyp.familj) = 'prova' then 'chattmanad' else 'chattmedlem' end;
+$$;
+revoke execute on function privat.fragetyp(uuid) from public, anon, authenticated, service_role;
+create or replace function privat.klubb_json(familj uuid, anvandare uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('niva', privat.nivaid(klubb_json.familj), 'tak', privat.niva(klubb_json.familj), 'bilder', privat.bildlaget(klubb_json.familj, klubb_json.anvandare),
+    'fragor_kvar', greatest(0, (privat.niva(klubb_json.familj) ->> 'fragor')::int - coalesce((select f.antal from public.forbrukning f where f.vem = coalesce('familj:' || klubb_json.familj, 'person:' || klubb_json.anvandare) and f.typ = privat.fragetyp(klubb_json.familj) and f.dag = privat.fragefonster(klubb_json.familj)), 0)),
+    'medlemskap', (select jsonb_build_object('niva', m.niva, 'period', m.period, 'pris_ore', m.pris_ore, 'kalla', m.kalla, 'prov', m.prov, 'status', m.status, 'galler_till', m.galler_till, 'sags_upp', m.sags_upp, 'jag_betalar', m.betalare is not distinct from klubb_json.anvandare)
+      from public.medlemskap m where m.familj_id = klubb_json.familj and privat.galler(m)),
+    'angra', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'slag', k.slag, 'antal', k.antal, 'till', k.klar + interval '14 days', 'tillbaka_ore', privat.tillbaka(k),
+        'pris_ore', (select sum(x.pris_ore) from public.klubbkop x where x.id = k.id or k.slag = 'medlem' and x.status = 'klar' and x.klar >= k.klar and coalesce(x.hor_till, x.id) = coalesce(k.hor_till, k.id))) order by k.klar desc), '[]')
+      from privat.angerkop(klubb_json.familj, klubb_json.anvandare) k));
+$$;
+create or replace function public.chatt_borja(vem text, oppen boolean, avtryck text, per_dag int, anvandare uuid default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare n int; f uuid := privat.familj_for(chatt_borja.anvandare); nyckel text := coalesce('familj:' || f, 'person:' || chatt_borja.anvandare, chatt_borja.vem); typ_ text := case when chatt_borja.anvandare is null then 'chatt' else privat.fragetyp(f) end;
+  tak int := case when chatt_borja.anvandare is null then per_dag else (privat.niva(f) ->> 'fragor')::int end; fran date := case when chatt_borja.anvandare is null then privat.idag() else privat.fragefonster(f) end; medlem boolean := privat.nivaid(f) <> 'prova';
+begin
+  if chatt_borja.oppen and (
+    not coalesce((select (i.varde ->> 'oppen')::boolean from public.installningar i where i.nyckel = 'chatt'), false)
+    or not exists (select 1 from public.guider g where g.granskad is not null)
+    or coalesce((select p.akuta_fel from public.chattprov p where p.avtryck = chatt_borja.avtryck order by p.id desc limit 1), 1) > 0
+  ) then return jsonb_build_object('lage', 'stangd'); end if;
+  -- Den sista femtedelen av månadens tak är till för medlemmar, som har betalat för sina svar.
+  if coalesce((select k.ore from public.kostnader k where k.manad = to_char(privat.idag(), 'YYYY-MM') and k.typ = 'chatt'), 0) >= privat.chattkostnad('budgetOre') * (case when medlem then 1 else 0.8 end) then return jsonb_build_object('lage', 'taket'); end if;
+  delete from public.forbrukning x where x.typ = 'chatt' and x.dag < privat.idag() - 1 or x.typ in ('chattmanad', 'chattmedlem') and x.dag < privat.idag() - 62;
+  insert into public.forbrukning as x (vem, typ, dag, antal) values (nyckel, typ_, fran, 1) on conflict (vem, typ, dag) do update set antal = x.antal + 1 returning x.antal into n;
+  if n > tak then update public.forbrukning x set antal = tak where x.vem = nyckel and x.typ = typ_ and x.dag = fran; return jsonb_build_object('lage', case when chatt_borja.anvandare is null then 'dagen' else 'manaden' end, 'kvar', 0, 'vem', nyckel); end if;
+  return jsonb_build_object('lage', 'ai', 'kvar', tak - n, 'vem', nyckel);
+end $$;
+create or replace function public.chatt_klar(vem text, bitar_in numeric, bitar_ut numeric, gick boolean) returns void language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare t text; niva text := case when chatt_klar.vem like 'familj:%' then privat.nivaid(substr(chatt_klar.vem, 8)::uuid) else 'prova' end;
+begin
+  foreach t in array array['chatt', 'chatt_' || niva] loop
+    insert into public.kostnader as k (manad, typ, ore, svar) values (to_char(privat.idag(), 'YYYY-MM'), t, (greatest(bitar_in, 0) * privat.chattkostnad('prisInOre') + greatest(bitar_ut, 0) * privat.chattkostnad('prisUtOre')) / 1000000, 1)
+      on conflict (manad, typ) do update set ore = k.ore + excluded.ore, svar = k.svar + 1;
+  end loop;
+  t := case when chatt_klar.vem like 'familj:%' then privat.fragetyp(substr(chatt_klar.vem, 8)::uuid) when chatt_klar.vem like 'person:%' then 'chattmanad' else 'chatt' end;
+  if not chatt_klar.gick then update public.forbrukning f set antal = greatest(0, f.antal - 1) where f.vem = chatt_klar.vem and (f.typ, f.dag) = (select x.typ, x.dag from public.forbrukning x where x.vem = chatt_klar.vem and x.typ = t order by x.dag desc limit 1); end if;
+end $$;
+
+-- Genomgången inför öppningen: lager, avbrutna byten, testköp, familjer som går ihop och köp i appen som byter konto.
+
+------------------------------------------------------------------ Lagret
+
+-- Hur många som faktiskt drogs från lagret. Räckte det inte vid köpet läggs bara så många tillbaka.
+alter table public.orderrader add column dragna int check (dragna >= 0);
+create or replace function privat.dra_lager(o public.ordrar) returns void language plpgsql security definer set search_path = '' as $$
+declare r record; finns int;
+begin
+  for r in select x.id, x.variant_id, x.namn, x.antal from public.orderrader x where x.order_id = o.id and x.variant_id is not null order by x.variant_id loop
+    select v.lager into finns from public.varianter v where v.id = r.variant_id for update; continue when finns is null;
+    update public.varianter set lager = greatest(0, lager - r.antal) where id = r.variant_id;
+    update public.orderrader set dragna = least(finns, r.antal) where id = r.id;
+    if finns < r.antal then update public.ordrar set obs = btrim(obs || ' ' || r.namn || ' räcker inte i lagret.') where id = o.id; end if;
+  end loop;
+end $$;
+-- Lägger tillbaka varor som aldrig lämnade lagret. Är retur satt gäller det bara returens varor.
+create function privat.lagg_tillbaka(o uuid, retur uuid default null) returns void language plpgsql security definer set search_path = '' as $$
+declare r record; n int;
+begin
+  for r in select x.id, x.variant_id, coalesce(x.dragna, x.antal) as dragna, case when lagg_tillbaka.retur is null then x.antal else (select coalesce(sum(t.antal), 0)::int from public.returrader t where t.rad_id = x.id and t.retur_id = lagg_tillbaka.retur) end as antal
+      from public.orderrader x where x.order_id = lagg_tillbaka.o and x.variant_id is not null order by x.variant_id loop
+    n := least(r.dragna, r.antal); continue when n < 1;
+    update public.varianter v set lager = v.lager + n where v.id = r.variant_id and v.lager is not null;
+    update public.orderrader x set dragna = r.dragna - n where x.id = r.id;
+  end loop;
+end $$;
+
+-- Avbryts ett byte har kunden redan lämnat tillbaka varan, och ska då ha pengarna för den.
+create or replace function public.admin_avbryt(nummer text) returns void language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare o public.ordrar; kvar int;
+begin
+  perform privat.krav_admin();
+  select * into o from public.ordrar x where x.nummer = admin_avbryt.nummer for update; if o.id is null then raise exception 'order_finns_inte'; end if;
+  if o.status not in ('mottagen', 'packas') then raise exception 'fel_ordning'; end if;
+  if exists (select 1 from public.returer t where t.order_id = o.id) then raise exception 'har_retur'; end if;
+  kvar := case when o.byte_av is null then privat.kvar_att_ge(o) else least(privat.kvar_att_ge(o), (select coalesce(sum(r.pris_ore * r.antal), 0) from public.orderrader r where r.order_id = o.id)) end;
+  if kvar > 0 then perform privat.betala_tillbaka(o, kvar, 'Ordern avbröts'); end if;
+  perform privat.lagg_tillbaka(o.id);
+  update public.onskerader w set tagen = false where w.id in (select r.onskerad_id from public.orderrader r where r.order_id = o.id);
+  update public.ordrar x set status = 'avbruten' where x.id = o.id returning * into o;
+  perform privat.mejla(o, 'avbruten'); perform privat.logga('Avbröt en order', o.nummer);
+end $$;
+
+create or replace function public.admin_retur_mottagen(id uuid, i_lager boolean default true) returns void language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare t public.returer; o public.ordrar; ny public.ordrar; r record; v public.varianter; i int := 0; begart int;
+begin
+  perform privat.krav_admin();
+  update public.returer x set status = 'mottagen', mottagen = now() where x.id = admin_retur_mottagen.id and x.status = 'begard' returning * into t;
+  if t.id is null then raise exception 'finns_inte'; end if;
+  select * into o from public.ordrar x where x.id = t.order_id for update; perform 1 from public.ordrar x where x.id = o.byte_av for update;
+  begart := t.belopp_ore; update public.returer x set belopp_ore = least(x.belopp_ore, privat.kvar_att_ge(o)) where x.id = t.id returning * into t;
+  if admin_retur_mottagen.i_lager then
+    if o.skickad is null then perform privat.lagg_tillbaka(o.id, t.id);
+    else update public.varianter v set lager = v.lager + y.antal from (select r.variant_id, sum(x.antal)::int as antal from public.returrader x join public.orderrader r on r.id = x.rad_id where x.retur_id = t.id group by r.variant_id) y where v.id = y.variant_id and v.lager is not null; end if;
+  end if;
+  update public.onskerader w set tagen = false where w.id in (select r.onskerad_id from public.returrader x join public.orderrader r on r.id = x.rad_id where x.retur_id = t.id and x.byte_till is null);
+  if exists (select 1 from public.returrader x where x.retur_id = t.id and x.byte_till is not null) then
+    insert into public.ordrar (nummer, nyckel_hash, kund, prov, status, epost, namn, telefon, gata, postnr, ort, leverans, till_lista, onskelista_id, varor_ore, frakt_ore, present_ore, summa_ore, moms_ore, betalsatt, betald, byte_av)
+      values (privat.nytt_nummer(), o.nyckel_hash, o.kund, o.prov, 'mottagen', o.epost, o.namn, o.telefon, o.gata, o.postnr, o.ort, o.leverans, o.till_lista, o.onskelista_id, 0, 0, 0, 0, 0, 'byte', now(), coalesce(o.byte_av, o.id)) returning * into ny;
+    for r in select x.antal, x.byte_till, y.* from public.returrader x join public.orderrader y on y.id = x.rad_id where x.retur_id = t.id and x.byte_till is not null loop
+      i := i + 1; select * into v from public.varianter z where z.produkt_id = r.produkt_id and z.farg_kod = r.farg_kod and z.storlek = r.byte_till;
+      insert into public.orderrader (order_id, variant_id, produkt_id, namn, farg_namn, farg_kod, storlek, artikelnummer, bild, antal, pris_ore, ordning) values (ny.id, v.id, r.produkt_id, r.namn, r.farg_namn, r.farg_kod, r.byte_till, coalesce(v.artikelnummer, r.artikelnummer), r.bild, r.antal, r.pris_ore, i);
+    end loop;
+    perform privat.dra_lager(ny);
+  end if;
+  if t.belopp_ore > 0 then perform privat.betala_tillbaka(o, t.belopp_ore, 'Retur', t.id); else update public.returer x set status = 'klar', klar = now() where x.id = t.id returning * into t; end if;
+  perform privat.mejla(o, 'retur_mottagen', jsonb_build_object('retur', privat.retur_json(t), 'ny_order', ny.nummer));
+  perform privat.logga('Tog emot en retur', o.nummer, jsonb_build_object('i_lager', admin_retur_mottagen.i_lager, 'belopp_ore', t.belopp_ore) || case when begart > t.belopp_ore then jsonb_build_object('redan_betalt_ore', begart - t.belopp_ore) else '{}' end);
+end $$;
+
+-- En begäran som kunden har tagit tillbaka, eller där varorna aldrig kom. Kunden kan begära igen.
+create function public.admin_avsluta_retur(id uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare nr text;
+begin
+  perform privat.krav_admin();
+  delete from public.returer t using public.ordrar o where t.id = admin_avsluta_retur.id and t.status = 'begard' and o.id = t.order_id returning o.nummer into nr;
+  if nr is null then raise exception 'finns_inte'; end if;
+  perform privat.logga('Avslutade en retur utan att betala tillbaka', nr);
+end $$;
+
+-- Dagen räknas i svensk tid.
+create or replace function public.admin_oversikt() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform privat.krav_admin();
+  return jsonb_build_object(
+    'idag', (select count(*) from public.ordrar where (betald at time zone 'Europe/Stockholm')::date = privat.idag() and betalsatt <> 'byte'), 'idag_ore', (select coalesce(sum(summa_ore), 0) from public.ordrar where (betald at time zone 'Europe/Stockholm')::date = privat.idag()),
+    'att_packa', (select count(*) from public.ordrar where status in ('mottagen', 'packas') and not privat.helt_returnerad(id)),
+    'returer', (select coalesce(jsonb_agg(privat.retur_json(t) || jsonb_build_object('nummer', o.nummer, 'skickad', o.skickad is not null) order by t.begard), '[]') from public.returer t join public.ordrar o on o.id = t.order_id where t.status = 'begard'),
+    'obs', (select coalesce(jsonb_agg(jsonb_build_object('nummer', nummer, 'obs', obs) order by skapad), '[]') from public.ordrar where obs <> ''),
+    'fel', (select count(*) from public.utskick where status = 'fel' and not data ? 'rensad') + (select count(*) from public.aterbetalningar where status = 'fel'),
+    'lagt_lager', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'namn', p.namn, 'farg', v.farg_namn, 'storlek', v.storlek, 'lager', v.lager) order by v.lager, p.namn), '[]') from public.varianter v join public.produkter p on p.id = v.produkt_id where p.status = 'publicerad' and v.lager <= 3),
+    'orsaker', (select coalesce(jsonb_object_agg(coalesce(x.orsak, 'ingen'), x.n), '{}') from (select orsak, count(*) n from public.returer where begard > now() - interval '90 days' group by orsak) x));
+end $$;
+
+-- En exempelvara som har fått alla uppgifter är en riktig vara.
+create or replace function public.admin_spara_produkt(p jsonb) returns void language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare s jsonb := p -> 'sakerhet'; fore jsonb;
+begin
+  perform privat.krav_admin();
+  if coalesce(p ->> 'id', '') !~ '^[a-z0-9-]+$' or btrim(coalesce(p ->> 'namn', '')) = '' then raise exception 'namn_saknas'; end if;
+  perform 1 from public.varianter v where v.produkt_id = p ->> 'id' order by v.id for update;
+  select jsonb_build_object('namn', x.namn, 'pris_ore', (select min(v.pris_ore) from public.varianter v where v.produkt_id = x.id), 'lager', (select sum(v.lager) from public.varianter v where v.produkt_id = x.id)) into fore from public.produkter x where x.id = p ->> 'id';
+  insert into public.produkter as x (id, kategori_id, namn, text, material, skotsel, matt, mattabell, plats, i_rum, modell, bild, exempel, ordning)
+    values (p ->> 'id', p ->> 'kategori_id', btrim(p ->> 'namn'), p ->> 'text', p ->> 'material', coalesce(p ->> 'skotsel', ''), coalesce(p ->> 'matt', ''), nullif(p -> 'mattabell', 'null'), nullif(p ->> 'plats', ''), (p ->> 'i_rum')::boolean, nullif(p ->> 'modell', ''), p ->> 'bild', false, (select coalesce(max(ordning), 0) + 1 from public.produkter))
+    on conflict (id) do update set kategori_id = excluded.kategori_id, namn = excluded.namn, text = excluded.text, material = excluded.material, skotsel = excluded.skotsel, matt = excluded.matt, mattabell = excluded.mattabell, plats = excluded.plats, i_rum = excluded.i_rum, modell = excluded.modell, bild = excluded.bild;
+  if jsonb_typeof(s) = 'object' then
+    insert into public.produktsakerhet (produkt_id, tillverkare, adress, epost, utanfor_eu, eu_ansvarig, aldersgrans, varningar, ce)
+      values (p ->> 'id', s ->> 'tillverkare', s ->> 'adress', s ->> 'epost', (s ->> 'utanfor_eu')::boolean, s ->> 'eu_ansvarig', s ->> 'aldersgrans', s ->> 'varningar', (s ->> 'ce')::boolean)
+      on conflict (produkt_id) do update set tillverkare = excluded.tillverkare, adress = excluded.adress, epost = excluded.epost, utanfor_eu = excluded.utanfor_eu, eu_ansvarig = excluded.eu_ansvarig, aldersgrans = excluded.aldersgrans, varningar = excluded.varningar, ce = excluded.ce;
+  end if;
+  delete from public.varianter v where v.produkt_id = p ->> 'id' and not exists (select 1 from jsonb_array_elements(p -> 'varianter') n where n ->> 'farg_kod' = v.farg_kod and n ->> 'storlek' is not distinct from v.storlek);
+  insert into public.varianter (produkt_id, artikelnummer, farg_namn, farg_kod, storlek, pris_ore, lager, ordning)
+    select p ->> 'id', coalesce(nullif(btrim(n ->> 'artikelnummer'), ''), upper(p ->> 'id') || '-' || nr), n ->> 'farg_namn', n ->> 'farg_kod', n ->> 'storlek', (n ->> 'pris_ore')::int,
+      case when jsonb_typeof(n -> 'lager') = 'number' and jsonb_typeof(n -> 'lager_fore') = 'number' and v.lager is not null then greatest(0, v.lager + (n ->> 'lager')::int - (n ->> 'lager_fore')::int) else (n ->> 'lager')::int end, nr
+    from jsonb_array_elements(p -> 'varianter') with ordinality y(n, nr) left join public.varianter v on v.produkt_id = p ->> 'id' and v.farg_kod = n ->> 'farg_kod' and v.storlek is not distinct from n ->> 'storlek'
+    on conflict (produkt_id, farg_kod, storlek) do update set farg_namn = excluded.farg_namn, pris_ore = excluded.pris_ore, lager = excluded.lager, ordning = excluded.ordning, artikelnummer = excluded.artikelnummer;
+  perform privat.logga(case when fore is null then 'Lade till en vara' else 'Ändrade en vara' end, p ->> 'id', jsonb_build_object('fore', fore, 'efter', (select jsonb_build_object('namn', p ->> 'namn', 'pris_ore', min(v.pris_ore), 'lager', sum(v.lager)) from public.varianter v where v.produkt_id = p ->> 'id')));
+  update public.produkter x set exempel = false where x.id = p ->> 'id' and x.exempel and cardinality(privat.saknas(x.id, x.kategori_id)) = 0;
+  set constraints all immediate; -- säger till nu och inte först när allt är sparat
+exception when unique_violation then raise exception 'numret_finns'; when check_violation or not_null_violation or foreign_key_violation then raise exception 'fel_uppgifter';
+end $$;
+
+------------------------------------------------------------------ Testköpen när butiken öppnar
+
+-- Körs av nattens jobb när SAJT_OPPEN är ja. Köp i appens testläge har sin egen klocka hos Apple och Google.
+create or replace function public.avsluta_prov() returns void language plpgsql security definer set search_path = '' as $$
+declare o public.ordrar;
+begin
+  update public.medlemskap set status = 'slut' where prov and status <> 'slut' and kalla = 'webb';
+  update public.klubbkop set kvar = 0, status = 'avbruten' where prov and status <> 'avbruten' and (betal_id is null or betal_id not like 'app:%' or skapad < now() - interval '2 days');
+  update public.klubbjobb set status = 'klar' where prov and status <> 'klar' and coalesce(betal_id, abonnemang_id, '') not like 'app:%';
+  for o in select * from public.ordrar x where x.prov and x.status not in ('vantar', 'avbruten') for update loop
+    perform privat.lagg_tillbaka(o.id);
+    update public.onskerader w set tagen = false, reserverad = null where w.id in (select r.onskerad_id from public.orderrader r where r.order_id = o.id);
+    update public.returer t set status = 'klar', klar = now() where t.order_id = o.id and t.status <> 'klar';
+    update public.aterbetalningar a set status = 'klar', klar = now() where a.order_id = o.id and a.status <> 'klar';
+    update public.ordrar x set status = 'avbruten', obs = '' where x.id = o.id;
+  end loop;
+end $$;
+
+------------------------------------------------------------------ Två familjer blir en
+
+-- Bara vuxna hindrar. Släkt som ser storlekarna i den gamla familjen får bjudas in igen, så att den nya familjen själv väljer vilka som ser vad.
+create or replace function public.ga_med(kod text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare i public.inbjudningar; jag uuid := (select auth.uid()); min uuid := privat.min_familj(); mitt public.medlemskap; lista uuid; deras uuid;
+begin
+  if jag is null then raise exception 'inte_inloggad'; end if;
+  delete from public.inbjudningar x where x.kod_hash = sha256(convert_to(kod, 'UTF8')) and x.upphor > now() returning * into i;
+  if i.id is null then raise exception 'inbjudan_galler_inte'; end if;
+  if exists (select 1 from public.familjemedlemmar m where m.familj_id = i.familj_id and m.anvandare = jag and (m.roll <> 'slakt' or i.roll = 'slakt')) then raise exception 'redan_med'; end if;
+  if i.roll = 'vuxen' and min is not null then
+    if (select count(*) from public.familjemedlemmar m where m.familj_id = min and m.roll <> 'slakt') > 1 then raise exception 'fler_i_familjen'; end if;
+    if exists (select 1 from public.barn a join public.barn b on lower(a.smeknamn) = lower(b.smeknamn) where a.familj_id = min and b.familj_id = i.familj_id) then raise exception 'samma_barn'; end if;
+    if (select count(*) from public.barn where familj_id in (min, i.familj_id)) > 12 or (select count(*) from public.rum where familj_id in (min, i.familj_id)) > 20 then raise exception 'taket_natt'; end if;
+    select * into mitt from public.medlemskap m where m.familj_id = min;
+    if privat.galler(mitt) then
+      if not exists (select 1 from public.medlemskap m where m.familj_id = i.familj_id and privat.galler(m)) then
+        delete from public.medlemskap where familj_id = i.familj_id; update public.medlemskap set familj_id = i.familj_id where familj_id = min;
+      elsif not mitt.sags_upp then raise exception 'bada_medlemmar'; end if;
+    end if;
+    update public.klubbkop set familj_id = i.familj_id where familj_id = min; update public.ai_bilder set familj_id = i.familj_id where familj_id = min;
+    update public.barn set familj_id = i.familj_id where familj_id = min;
+    update public.rum set familj_id = i.familj_id where familj_id = min;
+    -- Önskelistan följer med. Har båda en läggs önskningarna i den nya familjens lista.
+    select o.id into lista from public.onskelistor o where o.familj_id = min for update; select o.id into deras from public.onskelistor o where o.familj_id = i.familj_id for update;
+    if deras is null then update public.onskelistor set familj_id = i.familj_id where id = lista;
+    elsif lista is not null then update public.onskerader set lista_id = deras where lista_id = lista; update public.ordrar set onskelista_id = deras where onskelista_id = lista; end if;
+    delete from public.familjer where id = min;
+  end if;
+  insert into public.familjemedlemmar as m (familj_id, anvandare, roll, namn) values (i.familj_id, jag, i.roll, i.namn)
+    on conflict (familj_id, anvandare) do update set roll = excluded.roll;
+end $$;
+
+create or replace function public.visa_inbjudan(kod text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('familj', f.namn, 'roll', i.roll,
+    'redan', exists (select 1 from public.familjemedlemmar m where m.familj_id = f.id and m.anvandare = (select auth.uid()) and (m.roll <> 'slakt' or i.roll = 'slakt')),
+    'egna_barn', (select count(*) from public.barn b where b.familj_id = privat.min_familj()),
+    'egna_rum', (select count(*) from public.rum r where r.familj_id = privat.min_familj()),
+    'egen_slakt', (select count(*) from public.familjemedlemmar m where m.familj_id = privat.min_familj() and m.roll = 'slakt'),
+    -- Den som har sagt upp sitt eget medlemskap förlorar dagarna som är kvar, om den nya familjen redan har ett.
+    'medlem_till', (select m.galler_till from public.medlemskap m where m.familj_id = privat.min_familj() and privat.galler(m) and m.sags_upp and exists (select 1 from public.medlemskap d where d.familj_id = f.id and privat.galler(d))),
+    'fler_i_min', (select count(*) > 1 from public.familjemedlemmar m where m.familj_id = privat.min_familj() and m.roll <> 'slakt'))
+  from public.inbjudningar i join public.familjer f on f.id = i.familj_id
+  where i.kod_hash = sha256(convert_to(kod, 'UTF8')) and i.upphor > now();
+$$;
+
+------------------------------------------------------------------ Klubben
+
+-- Dras pengar för ett medlemskap som inte finns längre hos oss avslutas det, och pengarna går tillbaka.
+create or replace function public.klubb_fornyad(handelse text, abonnemang_id text, till timestamptz, belopp int default null, betal_id text default null) returns text language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare m public.medlemskap;
+begin
+  insert into public.handelser (id, typ) values (klubb_fornyad.handelse, 'klubb') on conflict do nothing; if not found then return 'redan'; end if;
+  update public.medlemskap x set status = 'aktivt', galler_till = greatest(x.galler_till, klubb_fornyad.till) where x.abonnemang_id = klubb_fornyad.abonnemang_id and x.status <> 'slut' returning * into m;
+  if m.familj_id is null then
+    if klubb_fornyad.betal_id is not null and klubb_fornyad.belopp > 0 then insert into public.klubbjobb (gor, abonnemang_id, betal_id, belopp_ore, prov) values ('avsluta', klubb_fornyad.abonnemang_id, null, null, false), ('aterbetala', null, klubb_fornyad.betal_id, klubb_fornyad.belopp, false); end if;
+    return 'okand';
+  end if;
+  perform privat.bokfor(m, 'fornyad', klubb_fornyad.betal_id, klubb_fornyad.belopp); return 'klar';
+end $$;
+
+create or replace function public.admin_kop_utan_konto() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform privat.krav_admin();
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'slag', k.slag, 'sort', k.sort, 'niva', k.niva, 'antal', k.antal, 'pris_ore', k.pris_ore, 'tillbaka_ore', k.tillbaka_ore, 'betal_id', k.betal_id, 'klar', k.klar, 'prov', k.prov) order by k.klar desc), '[]') from public.klubbkop k where k.anvandare is null and k.familj_id is null and k.status = 'klar' and k.klar > now() - interval '60 days');
+end $$;
+
+-- Familjen betalar på två ställen. Pengarna går bara tillbaka hos Apple eller Google, så någon måste höra av sig till kunden och sedan bocka av.
+alter table public.klubbjobb add column epost text not null default '' check (char_length(epost) <= 200);
+create or replace function public.admin_felade_jobb() returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform privat.krav_admin();
+  return (select coalesce(jsonb_agg(to_jsonb(j) order by (j.status = 'fel') desc, j.skapad desc), '[]') from (select * from (
+    select 'aterbetalning' as sort, a.id, a.varfor as vad, o.nummer, a.belopp_ore, a.status, a.forsok, a.nasta, a.skapad, false as i_appen, '' as epost from public.aterbetalningar a join public.ordrar o on o.id = a.order_id
+    union all select 'klubb', k.id, k.gor, null, k.belopp_ore, k.status, k.forsok, k.nasta, k.skapad, coalesce(k.betal_id, k.abonnemang_id, '') like 'app:%', k.epost from public.klubbjobb k
+    union all select 'utskick', u.id, u.mall, o.nummer, null, u.status, u.forsok, u.nasta, u.skapad, false, '' from public.utskick u left join public.ordrar o on o.id = u.order_id where not u.data ? 'rensad') y
+    where y.status = 'fel' or y.status = 'vantar' and (y.forsok > 0 or y.skapad < now() - interval '1 day') order by (y.status = 'fel') desc, y.skapad desc limit 200) j);
+end $$;
+
+create function public.admin_jobb_hanterat(id uuid) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  perform privat.krav_admin();
+  update public.klubbjobb x set status = 'klar', epost = '' where x.id = admin_jobb_hanterat.id and x.status = 'fel' and coalesce(x.betal_id, x.abonnemang_id, '') like 'app:%'; if not found then raise exception 'finns_inte'; end if;
+  perform privat.logga('Tog hand om ett dubbelt medlemskap', 'klubb', jsonb_build_object('id', admin_jobb_hanterat.id));
+end $$;
+
+-- Köp i appen hör till telefonens konto hos Apple eller Google, inte till kontot hos oss. Raderar man kontot och skapar ett nytt kan köpet återställas så länge perioden löper.
+create table privat.appkvar (abonnemang_id text primary key, betalare uuid not null, kalla text not null, niva text not null, period text not null, pris_ore int not null, prov boolean not null, galler_till timestamptz not null);
+revoke all on privat.appkvar from public, anon, authenticated, service_role;
+create function privat.spara_appkvar() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if old.abonnemang_id like 'app:%' and old.betalare is not null and old.status <> 'slut' and old.galler_till > now() and (tg_op = 'DELETE' or new.betalare is null) then
+    insert into privat.appkvar (abonnemang_id, betalare, kalla, niva, period, pris_ore, prov, galler_till) values (old.abonnemang_id, old.betalare, old.kalla, old.niva, old.period, old.pris_ore, old.prov, old.galler_till) on conflict (abonnemang_id) do update set betalare = excluded.betalare, galler_till = excluded.galler_till, niva = excluded.niva, period = excluded.period, pris_ore = excluded.pris_ore;
+  end if; return null;
+end $$;
+create trigger spara_appkvar after delete or update of betalare on public.medlemskap for each row execute function privat.spara_appkvar();
+create or replace function public.app_kop(handelse text, typ text, anvandare uuid, butik text, abonnemang text, transaktion text default null, niva text default null, period text default null, pris_ore int default null, till timestamptz default null, prov boolean default false, fran uuid default null) returns text language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare v jsonb := (select varde from public.installningar where nyckel = 'klubben'); mejl text := (select email from auth.users where id = app_kop.anvandare); f uuid; m public.medlemskap; k public.klubbkop; kv privat.appkvar; sub text := 'app:' || app_kop.abonnemang; pris int; ny boolean;
+begin
+  if app_kop.butik not in ('apple', 'google') or app_kop.butik is null or app_kop.typ is null or app_kop.abonnemang is null and app_kop.typ <> 'flyttat' then raise exception 'fel_uppgifter'; end if;
+  insert into public.handelser (id, typ) values ('app-' || app_kop.handelse, 'app') on conflict do nothing; if not found then return 'redan'; end if;
+  if app_kop.typ in ('kopt', 'bilder', 'flyttat') then
+    if mejl is null then return 'okand'; end if; -- kontot är raderat. Perioden löper ut hos butiken
+    f := privat.familj_till(app_kop.anvandare); perform 1 from public.familjer x where x.id = f for update;
+  end if;
+  case app_kop.typ
+  when 'kopt' then
+    if app_kop.niva not in ('familj', 'plus') or app_kop.period not in ('manad', 'ar') or app_kop.niva is null or app_kop.period is null or app_kop.till is null then raise exception 'fel_uppgifter'; end if;
+    pris := coalesce(nullif(app_kop.pris_ore, 0), (v -> 'nivaer' -> app_kop.niva ->> case app_kop.period when 'ar' then 'arOre' else 'manadOre' end)::int);
+    select * into m from public.medlemskap x where x.abonnemang_id = sub for update;
+    if m.familj_id is not null then
+      -- Har den som betalar bytt familj följer medlemskapet med dit när det förnyas.
+      if m.familj_id <> f and not exists (select 1 from public.familjemedlemmar x where x.familj_id = m.familj_id and x.anvandare = app_kop.anvandare and x.roll <> 'slakt') then
+        if exists (select 1 from public.medlemskap x where x.familj_id = f and privat.galler(x)) then insert into public.klubbjobb (gor, betal_id, prov, status, epost) values ('aterbetala', 'app:' || coalesce(app_kop.transaktion, app_kop.abonnemang), app_kop.prov, 'fel', mejl); return 'dubbel'; end if;
+        delete from public.medlemskap x where x.familj_id = f; update public.medlemskap x set familj_id = f, betalare = app_kop.anvandare, epost = mejl where x.abonnemang_id = sub;
+      end if;
+      ny := (m.niva, m.period) is distinct from (app_kop.niva, app_kop.period);
+      update public.medlemskap x set niva = app_kop.niva, period = app_kop.period, pris_ore = pris, status = 'aktivt', sags_upp = false, galler_till = case when ny then app_kop.till else greatest(x.galler_till, app_kop.till) end where x.abonnemang_id = sub returning * into m;
+      if ny then perform privat.medlemsmejl(m, 'medlem_bytt'); end if; return 'klar';
+    end if;
+    -- Byter man nivå hos Google blir det ett nytt abonnemang som ersätter det gamla.
+    if exists (select 1 from public.medlemskap x where x.familj_id = f and privat.galler(x) and not (x.kalla = app_kop.butik and x.betalare is not distinct from app_kop.anvandare)) then -- familjen betalar redan på ett annat ställe. Syns i admin, så att någon hjälper kunden
+      insert into public.klubbjobb (gor, betal_id, prov, status, epost) values ('aterbetala', 'app:' || coalesce(app_kop.transaktion, app_kop.abonnemang), app_kop.prov, 'fel', mejl); return 'dubbel';
+    end if;
+    delete from public.medlemskap x where x.familj_id = f; delete from privat.appkvar x where x.abonnemang_id = sub;
+    insert into public.medlemskap (familj_id, niva, period, pris_ore, kalla, prov, galler_till, betalare, epost, abonnemang_id) values (f, app_kop.niva, app_kop.period, pris, app_kop.butik, app_kop.prov, app_kop.till, app_kop.anvandare, mejl, sub) returning * into m;
+    insert into public.klubbkop (familj_id, anvandare, slag, niva, period, pris_ore, prov, epost, status, betal_id, klar) values (f, app_kop.anvandare, 'medlem', app_kop.niva, app_kop.period, pris, app_kop.prov, mejl, 'klar', 'app:' || coalesce(app_kop.transaktion, app_kop.abonnemang), now());
+    perform privat.medlemsmejl(m, 'medlem_valkommen'); return 'klar';
+  when 'bilder' then
+    if app_kop.transaktion is null then raise exception 'fel_uppgifter'; end if;
+    if exists (select 1 from public.klubbkop x where x.betal_id = 'app:' || app_kop.transaktion) then return 'redan'; end if;
+    insert into public.klubbkop (familj_id, anvandare, slag, antal, kvar, pris_ore, prov, epost, status, betal_id, klar)
+      select f, app_kop.anvandare, 'bilder', n, n, coalesce(nullif(app_kop.pris_ore, 0), (v -> 'extra' ->> 'prisOre')::int), app_kop.prov, mejl, 'klar', 'app:' || app_kop.transaktion, now() from (select (v -> 'extra' ->> 'antal')::int as n) a returning * into k;
+    perform privat.klubbmejl(k.epost, 'bilder_kopta', jsonb_build_object('prov', k.prov, 'antal', k.antal, 'pris_ore', k.pris_ore, 'kalla', app_kop.butik)); return 'klar';
+  when 'uppsagt' then update public.medlemskap x set sags_upp = true where x.abonnemang_id = sub and x.status <> 'slut' and not x.sags_upp returning * into m; if m.familj_id is not null then perform privat.medlemsmejl(m, 'medlem_uppsagt'); end if;
+  when 'fortsatt' then update public.medlemskap x set sags_upp = false, status = 'aktivt', galler_till = greatest(x.galler_till, coalesce(app_kop.till, x.galler_till)) where x.abonnemang_id = sub and x.status <> 'slut' returning * into m;
+  when 'obetalt' then update public.medlemskap x set status = 'obetalt' where x.abonnemang_id = sub and x.status = 'aktivt' returning * into m; if m.familj_id is not null then perform privat.medlemsmejl(m, 'medlem_obetalt', jsonb_build_object('senast', m.galler_till + interval '10 days')); end if;
+  when 'slut' then update public.medlemskap x set status = 'slut', galler_till = least(x.galler_till, now()) where x.abonnemang_id = sub and x.status <> 'slut' returning * into m; if m.familj_id is not null then perform privat.medlemsmejl(m, 'medlem_slut'); end if;
+  when 'aterbetalat' then
+    update public.klubbkop x set status = 'angrad', kvar = 0 where x.betal_id = 'app:' || app_kop.transaktion and x.status = 'klar' returning * into k;
+    update public.medlemskap x set status = 'slut', galler_till = least(x.galler_till, now()) where x.abonnemang_id = sub and x.status <> 'slut' returning * into m;
+    return case when k.id is null and m.familj_id is null then 'okand' else 'klar' end;
+  when 'flyttat' then -- samma Apple- eller Google-konto används av någon annan hos oss. Köpet följer med dit
+    select * into m from public.medlemskap x where x.betalare = app_kop.fran and x.kalla = app_kop.butik and x.status <> 'slut' for update;
+    if m.familj_id is null then -- det gamla kontot är raderat
+      select * into kv from privat.appkvar x where x.betalare = app_kop.fran and x.kalla = app_kop.butik and x.galler_till > now() order by x.galler_till desc limit 1; if kv.abonnemang_id is null then return 'okand'; end if;
+      if exists (select 1 from public.medlemskap x where x.familj_id = f and privat.galler(x)) then return 'dubbel'; end if;
+      delete from public.medlemskap x where x.familj_id = f; delete from public.medlemskap x where x.abonnemang_id = kv.abonnemang_id; delete from privat.appkvar x where x.abonnemang_id = kv.abonnemang_id;
+      insert into public.medlemskap (familj_id, niva, period, pris_ore, kalla, prov, galler_till, betalare, epost, abonnemang_id) values (f, kv.niva, kv.period, kv.pris_ore, kv.kalla, kv.prov, kv.galler_till, app_kop.anvandare, mejl, kv.abonnemang_id) returning * into m; return 'klar';
+    end if;
+    if m.familj_id = f then update public.medlemskap x set betalare = app_kop.anvandare, epost = mejl where x.familj_id = f; return 'klar'; end if;
+    if exists (select 1 from public.medlemskap x where x.familj_id = f and privat.galler(x)) then return 'dubbel'; end if;
+    delete from public.medlemskap x where x.familj_id = f; update public.medlemskap x set familj_id = f, betalare = app_kop.anvandare, epost = mejl where x.familj_id = m.familj_id;
+  else raise exception 'fel_uppgifter';
+  end case;
+  return case when m.familj_id is null then 'okand' else 'klar' end;
+end $$;
+
+------------------------------------------------------------------ Nattens städning
+
+create or replace function public.klubb_natt() returns void language plpgsql security definer set search_path = '' as $$
+declare m public.medlemskap; r record; b uuid;
+begin
+  -- Låtsasmedlemskap har ingen betaltjänst som förnyar dem
+  update public.medlemskap x set galler_till = x.galler_till + case x.period when 'ar' then interval '1 year' else interval '1 month' end where x.prov and x.abonnemang_id is null and x.status = 'aktivt' and not x.sags_upp and x.galler_till < now() and privat.galler(x);
+  for m in update public.medlemskap x set paminnd_for = x.galler_till where x.period = 'ar' and x.status = 'aktivt' and not x.sags_upp and x.galler_till between now() and now() + interval '7 days' and x.paminnd_for is distinct from x.galler_till returning * loop perform privat.medlemsmejl(m, 'medlem_fornyas'); end loop;
+  for m in update public.medlemskap x set status = 'slut' where x.status <> 'slut' and not privat.galler(x) and (x.sags_upp or x.abonnemang_id is null or x.galler_till < now() - interval '30 days') returning * loop perform privat.medlemsmejl(m, 'medlem_slut'); end loop;
+  for b in select x.id from public.ai_bilder x where x.status = 'pagar' and x.skapad < now() - interval '10 minutes' loop perform privat.slapp_bild(b, 'fel'); end loop;
+  -- Påminnelsen kommer ungefär fyra veckor före nästa storlek
+  for r in select b.id, b.smeknamn, b.langd_cm, p.anvandare, u.email, privat.storlek(b.langd_cm) as nu, d.nasta, d.matt from public.paminnelser p join public.barn b on b.id = p.barn_id join auth.users u on u.id = p.anvandare
+      cross join lateral (select l.matt, privat.nasta_dag(b.langd_cm, l.matt) as nasta from (select max(x.datum) as matt from public.langder x where x.barn_id = b.id) l) d
+    where (privat.niva(b.familj_id) ->> 'vaxer')::boolean and exists (select 1 from public.familjemedlemmar f where f.familj_id = b.familj_id and f.anvandare = p.anvandare and f.roll in ('agare', 'vuxen'))
+      and d.nasta <= privat.idag() + 28 and p.skickad_for is distinct from privat.storlek(b.langd_cm) + 6 loop
+    update public.paminnelser p set skickad_for = r.nu + 6 where p.barn_id = r.id and p.anvandare = r.anvandare;
+    perform privat.klubbmejl(r.email, 'storlek', jsonb_build_object('prov', false, 'smeknamn', r.smeknamn, 'langd', r.langd_cm, 'storlek', r.nu, 'nasta', r.nu + 6, 'nar', r.nasta, 'matt', r.matt,
+      'urvuxet', (select coalesce(jsonb_agg(g.namn || ', ' || g.storlek order by g.skapad), '[]') from public.garderob g where g.barn_id = r.id and not g.urvuxen and g.plats in ('overdel', 'underdel') and case when g.storlek ~ '^\d{2,3}$' then g.storlek::int <= r.nu else false end),
+      'har', (select coalesce(jsonb_agg(distinct g.plats), '[]') from public.garderob g where g.barn_id = r.id and not g.urvuxen and case when g.storlek ~ '^\d{2,3}$' then g.storlek::int = r.nu + 6 else false end)));
+  end loop;
+  -- [ANTAGANDE] Låsta figurer finns kvar i tolv månader
+  update public.barn x set figur_last = case when privat.ar_last(x) then coalesce(x.figur_last, now()) end where x.figur_last is not null or privat.ar_last(x);
+  update public.barn x set figur = null, kladsel = null where x.figur_last < now() - interval '12 months';
+  delete from privat.provbilder p where p.senast < now() - interval '1 year';
+  delete from privat.appkvar k where k.galler_till < now();
+  delete from public.chattrapporter c where c.skapad < now() - interval '90 days'; -- så som det står när man rapporterar
+  delete from public.klubbjobb where status = 'klar' and skapad < now() - interval '90 days';
+end $$;
+
+------------------------------------------------------------------ Vem som får anropa vad
+
+do $$ declare f record; begin
+  for f in select p.oid::regprocedure as namn, p.proname, n.nspname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where (n.nspname = 'public' and p.proname in ('admin_avsluta_retur', 'admin_jobb_hanterat')) or (n.nspname = 'privat' and p.proname in ('lagg_tillbaka', 'spara_appkvar')) loop
+    execute format('revoke execute on function %s from public, anon, authenticated, service_role', f.namn);
+    if f.nspname = 'public' then execute format('grant execute on function %s to authenticated', f.namn); end if;
+  end loop;
+end $$;
+
 -- Skapas av "npm run seed". Ändra i packages/data/src/exempel.ts och guider.ts i stället.
 -- Exempelvaror, som inte går att köpa och inte har lagersaldon. Och utkast till guider, som inte syns förrän någon har granskat dem.
 
